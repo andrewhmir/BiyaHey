@@ -116,10 +116,10 @@ from .gtfs import (
     build_feed,
     read_licence_text,
 )
+from .community import load_route_catalogue
 from .inventory import (
     InventoryRoute,
     TerminalNotMappedError,
-    load_inventory,
     route_id_for,
     to_route_def,
 )
@@ -527,7 +527,7 @@ def run_stage_publish(
     alias_lookup, invalid_aliases = alias_coordinates(
         alias_list, stop_feature_lookup(named_stops)
     )
-    inventory = load_inventory(inventory_path)
+    inventory = load_route_catalogue(inventory_path)
     resolved_landmarks = resolve_landmarks(inventory, stop_lookup, alias_lookup)
     # Final-review item 7 / ruling-adjacent mode gate: keep route families v1
     # cannot price out of the feed, and report each exclusion. The BFF also
@@ -558,6 +558,8 @@ def run_stage_publish(
             "mode": entry.mode,
             "source_url": entry.source_url,
             "needs_verification": entry.needs_verification,
+            "origin": entry.origin,
+            "community_submission_id": entry.community_submission_id,
             "status": "modelled",
         }
         records.append(record)

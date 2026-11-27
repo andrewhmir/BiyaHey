@@ -160,6 +160,15 @@ class InventoryRoute:
     operator: Optional[str]
     source_url: str
     needs_verification: bool = True
+    #: Which layer produced the row: ``"inventory"`` (the curated OSM Wiki
+    #: transcription) or ``"community"`` (a verified rider addition). A
+    #: correction does not rewrite this: the row's origin is where the route
+    #: itself came from, while ``community_submission_id`` records the last
+    #: verified correction applied to it.
+    origin: str = "inventory"
+    #: The verified community submission that added or last corrected the row,
+    #: or ``None`` for an untouched inventory row. Carried into the build report.
+    community_submission_id: Optional[str] = None
 
 
 def route_id_for(route: InventoryRoute) -> str:

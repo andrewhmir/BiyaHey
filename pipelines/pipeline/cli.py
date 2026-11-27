@@ -48,7 +48,7 @@ from typing import Sequence
 from jsonschema import ValidationError
 
 from .coverage import compute_coverage, read_feed_route_ids
-from .inventory import load_inventory
+from .community import load_route_catalogue
 from .manifest import (
     BlockedDatasetError,
     LicenceGateError,
@@ -392,7 +392,7 @@ def _run_publish(args: argparse.Namespace) -> int:
 def _run_coverage(args: argparse.Namespace) -> int:
     """``coverage``: curated inventory vs a built feed, with a pass threshold."""
     try:
-        inventory = load_inventory(Path(args.inventory))
+        inventory = load_route_catalogue(Path(args.inventory))
         feed_ids = read_feed_route_ids(Path(args.feed))
     except (FileNotFoundError, ValueError, zipfile.BadZipFile, KeyError) as exc:
         return _fail(exc)
