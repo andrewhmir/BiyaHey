@@ -16,6 +16,9 @@ export function Footer() {
           <Link to="/sources" className="text-white/80 hover:text-white hover:underline">
             {t('footer.linkData')}
           </Link>
+          <Link to="/contribute" className="text-white/80 hover:text-white hover:underline">
+            {t('footer.contribute')}
+          </Link>
           <a
             href="https://github.com/andrewhmir/BiyaHey"
             className="text-white/80 hover:text-white hover:underline"

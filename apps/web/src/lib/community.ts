@@ -1,0 +1,314 @@
+import type { LegDto } from '@biyahey/shared';
+
+/**
+ * Rider-facing community route submission builder.
+ *
+ * The app has no accounts and stores nothing server-side: a draft becomes a
+ * prefilled GitHub issue (or a downloadable YAML file) that a maintainer takes
+ * through `docs/COMMUNITY-ROUTES.md`. This module is pure so it can be unit
+ * tested under the repo's node-only vitest setup; the screen owns the form, the
+ * copy and the clipboard/download plumbing.
+ */
+
+export type CommunityKind = 'route-add' | 'route-correction';
+export type CommunityMode = 'jeepney' | 'uv-express';
+
+/** Machine-readable draft error; the screen maps codes to localized copy. */
+export type DraftErrorCode = 'required' | 'format' | 'range' | 'licence' | 'unchanged';
+
+export interface CommunityDraftError {
+  field: string;
+  code: DraftErrorCode;
+}
+
+/**
+ * One rider's draft. Blank text and `null` numbers mean "not provided"; for a
+ * correction they mean "leave this field unchanged". The builder normalizes
+ * whitespace, uppercases the route code and drops blank list entries.
+ */
+export interface CommunityDraft {
+  kind: CommunityKind;
+  mode: CommunityMode;
+  /** New route code for an add, target code for a correction. */
+  code: string;
+  name: string;
+  endpoints: [string, string];
+  viaRoads: string[];
+  stopLandmarks: string[];
+  headwayPeakMin: number | null;
+  headwayOffpeakMin: number | null;
+  typicalLengthKm: number | null;
+  operator: string | null;
+  contributor: string;
+  evidenceUrl: string;
+  notes: string;
+  licenceAccepted: boolean;
+}
+
+/** The repository whose issue tracker receives submissions by default. */
+export const DEFAULT_COMMUNITY_REPO_URL = 'https://github.com/andrewhmir/BiyaHey';
+/** Public workflow, linked from the contribute screen and the issue body. */
+export const COMMUNITY_DOCS_PATH = 'docs/COMMUNITY-ROUTES.md';
+
+const CODE_PATTERN = /^[A-Z0-9]{2,8}$/;
+const HTTPS_PATTERN = /^https:\/\/\S+$/;
+
+/** The configured fork's repository URL, or the upstream project. */
+export function communityRepoUrl(): string {
+  const configured = import.meta.env.VITE_COMMUNITY_REPO_URL as string | undefined;
+  const trimmed = configured?.trim() ?? '';
+  return trimmed.length > 0 ? trimmed : DEFAULT_COMMUNITY_REPO_URL;
+}
+
+function blank(value: string): boolean {
+  return value.trim().length === 0;
+}
+
+function cleanList(values: readonly string[]): string[] {
+  return values.map((value) => value.trim()).filter((value) => value.length > 0);
+}
+
+function normaliseCode(code: string): string {
+  return code.trim().toUpperCase();
+}
+
+/** Which optional fields a correction actually changes, in schema key spelling. */
+function correctionFields(draft: CommunityDraft): string[] {
+  const fields: string[] = [];
+  if (!blank(draft.name)) fields.push('name');
+  if (draft.endpoints.some((endpoint) => !blank(endpoint))) fields.push('endpoints');
+  if (cleanList(draft.viaRoads).length > 0) fields.push('via_roads');
+  if (cleanList(draft.stopLandmarks).length > 0) fields.push('stop_landmarks');
+  if (draft.headwayPeakMin !== null) fields.push('headway_peak_min');
+  if (draft.headwayOffpeakMin !== null) fields.push('headway_offpeak_min');
+  if (draft.typicalLengthKm !== null) fields.push('typical_length_km');
+  if (draft.operator !== null && !blank(draft.operator)) fields.push('operator');
+  return fields;
+}
+
+function validateNumber(
+  errors: CommunityDraftError[],
+  field: string,
+  value: number | null,
+  mode: 'integer' | 'decimal',
+): void {
+  if (value === null) return;
+  const valid =
+    Number.isFinite(value) &&
+    value > 0 &&
+    (mode === 'integer' ? Number.isInteger(value) : true);
+  if (!valid) errors.push({ field, code: 'range' });
+}
+
+export function validateCommunityDraft(draft: CommunityDraft): CommunityDraftError[] {
+  const errors: CommunityDraftError[] = [];
+  if (blank(draft.contributor)) errors.push({ field: 'contributor', code: 'required' });
+  if (blank(draft.evidenceUrl)) {
+    errors.push({ field: 'evidenceUrl', code: 'required' });
+  } else if (!HTTPS_PATTERN.test(draft.evidenceUrl.trim())) {
+    errors.push({ field: 'evidenceUrl', code: 'format' });
+  }
+  if (!draft.licenceAccepted) errors.push({ field: 'licenceAccepted', code: 'licence' });
+
+  const code = normaliseCode(draft.code);
+  if (code.length === 0) {
+    errors.push({ field: 'code', code: 'required' });
+  } else if (!CODE_PATTERN.test(code)) {
+    errors.push({ field: 'code', code: 'format' });
+  }
+
+  if (draft.kind === 'route-add') {
+    if (blank(draft.name)) errors.push({ field: 'name', code: 'required' });
+    if (draft.endpoints.some((endpoint) => blank(endpoint))) {
+      errors.push({ field: 'endpoints', code: 'required' });
+    }
+    if (cleanList(draft.stopLandmarks).length < 2) {
+      errors.push({ field: 'stopLandmarks', code: 'required' });
+    }
+  } else {
+    const fields = correctionFields(draft);
+    if (fields.length === 0) {
+      errors.push({ field: 'fields', code: 'unchanged' });
+    }
+    if (fields.includes('endpoints') && draft.endpoints.some((endpoint) => blank(endpoint))) {
+      errors.push({ field: 'endpoints', code: 'required' });
+    }
+    if (
+      fields.includes('stop_landmarks') &&
+      cleanList(draft.stopLandmarks).length < 2
+    ) {
+      errors.push({ field: 'stopLandmarks', code: 'required' });
+    }
+  }
+
+  validateNumber(errors, 'headwayPeakMin', draft.headwayPeakMin, 'integer');
+  validateNumber(errors, 'headwayOffpeakMin', draft.headwayOffpeakMin, 'integer');
+  validateNumber(errors, 'typicalLengthKm', draft.typicalLengthKm, 'decimal');
+
+  return errors;
+}
+
+/** Normalize a draft into the exact values the YAML uses. */
+function normalized(draft: CommunityDraft): CommunityDraft {
+  return {
+    ...draft,
+    code: normaliseCode(draft.code),
+    name: draft.name.trim(),
+    endpoints: [draft.endpoints[0].trim(), draft.endpoints[1].trim()],
+    viaRoads: cleanList(draft.viaRoads),
+    stopLandmarks: cleanList(draft.stopLandmarks),
+    operator: draft.operator === null ? null : draft.operator.trim() || null,
+    contributor: draft.contributor.trim(),
+    evidenceUrl: draft.evidenceUrl.trim(),
+    notes: draft.notes.trim(),
+  };
+}
+
+/** The suggested stable id; a maintainer may rename it on merge. */
+export function suggestedSubmissionId(draft: CommunityDraft, today: Date = new Date()): string {
+  const year = today.getUTCFullYear().toString().padStart(4, '0');
+  const month = (today.getUTCMonth() + 1).toString().padStart(2, '0');
+  const day = today.getUTCDate().toString().padStart(2, '0');
+  const slug = normaliseCode(draft.code).toLowerCase().replace(/[^a-z0-9-]/g, '');
+  const suffix = draft.kind === 'route-add' ? 'add' : 'fix';
+  return `sub-${year}${month}${day}-${slug}-${suffix}`;
+}
+
+/** A YAML double-quoted scalar. JSON escaping is valid YAML double-quoted syntax. */
+function scalar(value: string): string {
+  return JSON.stringify(value);
+}
+
+function blockList(name: string, values: readonly string[], indent: string): string[] {
+  const lines = [`${indent}${name}:`];
+  for (const value of values) {
+    lines.push(`${indent}  - ${scalar(value)}`);
+  }
+  return lines;
+}
+
+function routeFieldsLines(draft: CommunityDraft, indent: string): string[] {
+  return [
+    `${indent}code: ${scalar(draft.code)}`,
+    `${indent}name: ${scalar(draft.name)}`,
+    `${indent}mode: ${scalar(draft.mode)}`,
+    ...blockList('endpoints', draft.endpoints, indent),
+    ...(draft.viaRoads.length > 0
+      ? blockList('via_roads', draft.viaRoads, indent)
+      : [`${indent}via_roads: []`]),
+    ...blockList('stop_landmarks', draft.stopLandmarks, indent),
+    `${indent}headway_peak_min: ${draft.headwayPeakMin === null ? 'null' : draft.headwayPeakMin}`,
+    `${indent}headway_offpeak_min: ${draft.headwayOffpeakMin === null ? 'null' : draft.headwayOffpeakMin}`,
+    `${indent}typical_length_km: ${draft.typicalLengthKm === null ? 'null' : draft.typicalLengthKm}`,
+    `${indent}operator: ${draft.operator === null ? 'null' : scalar(draft.operator)}`,
+  ];
+}
+
+function correctionFieldsLines(draft: CommunityDraft, indent: string): string[] {
+  const lines: string[] = [];
+  if (!blank(draft.name)) lines.push(`${indent}name: ${scalar(draft.name)}`);
+  if (!blank(draft.endpoints[0]) && !blank(draft.endpoints[1])) {
+    lines.push(...blockList('endpoints', draft.endpoints, indent));
+  }
+  if (draft.viaRoads.length > 0) {
+    lines.push(...blockList('via_roads', draft.viaRoads, indent));
+  }
+  if (draft.stopLandmarks.length > 0) {
+    lines.push(...blockList('stop_landmarks', draft.stopLandmarks, indent));
+  }
+  if (draft.headwayPeakMin !== null) {
+    lines.push(`${indent}headway_peak_min: ${draft.headwayPeakMin}`);
+  }
+  if (draft.headwayOffpeakMin !== null) {
+    lines.push(`${indent}headway_offpeak_min: ${draft.headwayOffpeakMin}`);
+  }
+  if (draft.typicalLengthKm !== null) {
+    lines.push(`${indent}typical_length_km: ${draft.typicalLengthKm}`);
+  }
+  if (draft.operator !== null) lines.push(`${indent}operator: ${scalar(draft.operator)}`);
+  return lines;
+}
+
+/**
+ * Render the draft as a `pending` registry row.
+ *
+ * @throws RangeError when the draft has validation errors; the screen validates
+ *   first and only calls this for a clean draft.
+ */
+export function draftToSubmissionYaml(
+  draft: CommunityDraft,
+  options: { id?: string; today?: Date } = {},
+): { id: string; yaml: string } {
+  const errors = validateCommunityDraft(draft);
+  if (errors.length > 0) {
+    throw new RangeError(
+      `cannot build a submission from an invalid draft: ${errors
+        .map((error) => `${error.field}:${error.code}`)
+        .join(', ')}`,
+    );
+  }
+  const value = normalized(draft);
+  const id = options.id ?? suggestedSubmissionId(value, options.today);
+  const submittedAt = (options.today ?? new Date()).toISOString().slice(0, 10);
+  const lines: string[] = ['submissions:', `  - id: ${scalar(id)}`, `    kind: ${scalar(value.kind)}`];
+  lines.push('    status: "pending"');
+  lines.push(`    contributor: ${scalar(value.contributor)}`);
+  lines.push(`    submitted_at: ${scalar(submittedAt)}`);
+  lines.push(`    evidence_url: ${scalar(value.evidenceUrl)}`);
+  if (value.kind === 'route-add') {
+    lines.push('    route:');
+    lines.push(...routeFieldsLines(value, '      '));
+  } else {
+    lines.push('    patch:');
+    lines.push('      target:');
+    lines.push(`        code: ${scalar(value.code)}`);
+    lines.push(`        mode: ${scalar(value.mode)}`);
+    lines.push('      fields:');
+    lines.push(...correctionFieldsLines(value, '        '));
+  }
+  if (value.notes.length > 0) lines.push(`    notes: ${scalar(value.notes)}`);
+  return { id, yaml: `${lines.join('\n')}\n` };
+}
+
+/**
+ * Prefill a GitHub issue with the draft's YAML and the contributor checklist.
+ * GitHub issue bodies are Markdown, so the registry row travels in a fenced
+ * block that a maintainer can copy verbatim.
+ */
+export function buildCommunityIssueUrl(draft: CommunityDraft, repoUrl: string): string {
+  const { id, yaml } = draftToSubmissionYaml(draft);
+  const value = normalized(draft);
+  const action = value.kind === 'route-add' ? 'Route submission' : 'Route correction';
+  const title = `${action}: ${value.mode} ${value.code}${
+    value.name.length > 0 ? ` — ${value.name}` : ''
+  }`;
+  const body = [
+    '<!-- BiyaHey! community route submission from the app\'s /contribute screen.',
+    '     Only a maintainer may move the row to status: verified after checking',
+    `     the evidence. Workflow: ${COMMUNITY_DOCS_PATH} -->`,
+    '',
+    '## Community route submission',
+    '',
+    '```yaml',
+    yaml.trimEnd(),
+    '```',
+    '',
+    '## Contributor checklist',
+    '',
+    '- [ ] The evidence URL above shows this route or correction.',
+    '- [ ] At least two named stop landmarks resolve to OSM stops.',
+    '- [ ] The row is dedicated to the public domain (CC0 1.0).',
+    '',
+    `Proposed registry id: \`${id}\``,
+  ].join('\n');
+  const url = new URL(`${repoUrl.replace(/\/+$/, '')}/issues/new`);
+  url.searchParams.set('title', title);
+  url.searchParams.set('body', body);
+  url.searchParams.set('labels', 'community-route');
+  return url.toString();
+}
+
+/** True when a leg used a verified community submission (provenance badge). */
+export function isCommunityLeg(leg: Pick<LegDto, 'sourceIds'>): boolean {
+  return leg.sourceIds.includes('crowd-reports');
+}

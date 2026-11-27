@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useCopy } from '../../i18n';
+import { isCommunityLeg } from '../../lib/community';
 import { modeColor, modeLabel } from '../../map/modes';
 import { endpointName, legInstruction, legStatText, signageText, type EndpointLabels } from './itinerary';
 import { StopsList } from './StopsList';
@@ -92,6 +93,14 @@ function LegRow({
             <span>{t('trip.legNumber', { index: index + 1 })}</span>
             <span aria-hidden="true">·</span>
             <span>{modeLabel(leg.mode, t)}</span>
+            {!walk && isCommunityLeg(leg) ? (
+              <span
+                className="rounded bg-brand-tint px-1.5 py-0.5 text-[10px] font-semibold text-brand"
+                title={t('trip.communityRouteLabel')}
+              >
+                {t('trip.communityRoute')}
+              </span>
+            ) : null}
             {walk && leg.informalTransfer === true ? (
               <span className="rounded bg-line px-1.5 py-0.5 text-[10px] text-ink-soft">
                 {t('trip.lipat')}

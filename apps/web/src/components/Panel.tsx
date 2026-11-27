@@ -28,7 +28,13 @@ const NEXT: Record<Detent, Detent> = { peek: 'half', half: 'full', full: 'peek' 
  * shift on the first screen the rider sees.
  */
 function initialDetentFor(pathname: string): Detent {
-  if (pathname === '/search' || pathname === '/saved' || pathname === '/sources') return 'full';
+  if (
+    pathname === '/search' ||
+    pathname === '/saved' ||
+    pathname === '/sources' ||
+    pathname === '/contribute'
+  )
+    return 'full';
   if (pathname === '/plan' || pathname.startsWith('/trip/')) return 'half';
   return 'peek';
 }

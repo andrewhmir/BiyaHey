@@ -21,6 +21,9 @@ const Saved = lazy(() => import('./screens/Saved').then((module) => ({ default: 
 const AboutData = lazy(() =>
   import('./screens/AboutData').then((module) => ({ default: module.AboutData })),
 );
+const Contribute = lazy(() =>
+  import('./screens/Contribute').then((module) => ({ default: module.Contribute })),
+);
 
 /**
  * Suspense fallback for a lazy screen. It renders *inside* the Panel (the
@@ -72,6 +75,7 @@ export function App() {
             <Route path="trip/:id/live" element={screen(Live, 'half')} />
             <Route path="saved" element={screen(Saved, 'full')} />
             <Route path="sources" element={screen(AboutData, 'full')} />
+            <Route path="contribute" element={screen(Contribute, 'full')} />
             <Route path="*" element={<Home />} />
           </Route>
         </Routes>

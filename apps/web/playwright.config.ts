@@ -33,7 +33,7 @@ export default defineConfig({
   projects: [
     {
       name: 'mobile',
-      testMatch: /(plan|a11y|pwa)\.spec\.ts/,
+      testMatch: /(plan|a11y|pwa|contribute)\.spec\.ts/,
       use: {
         viewport: { width: 390, height: 844 },
         deviceScaleFactor: 2,

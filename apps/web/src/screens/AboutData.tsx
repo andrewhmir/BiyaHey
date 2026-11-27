@@ -1,6 +1,7 @@
 import type { DataSource, FareStatusDto } from '@biyahey/shared';
 import { Database } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Footer } from '../components/Footer';
 import { usePanelDetent } from '../components/Panel';
 import { DatasetCard } from '../components/provenance/DatasetCard';
@@ -140,6 +141,26 @@ export function AboutData() {
               </p>
             </>
           )}
+        </div>
+      </section>
+
+      <section aria-labelledby="community-heading" className="mt-4 px-5">
+        <div className="rounded-lg border border-brand/30 bg-brand-tint/40 px-4 py-3">
+          <h2
+            id="community-heading"
+            className="text-xs font-semibold uppercase tracking-wide text-brand"
+          >
+            {t('about.communityHeading')}
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+            {t('about.communityBody')}
+          </p>
+          <Link
+            to="/contribute"
+            className="mt-2 inline-flex min-h-12 items-center text-sm font-semibold text-brand underline underline-offset-2"
+          >
+            {t('about.communityCta')}
+          </Link>
         </div>
       </section>
 
