@@ -57,6 +57,12 @@ against the live stack). Unit tests are offline: no network calls in `npm test`.
   changes require `npm run validate:data` and pass the licence gate
   (`.github/workflows/licence-gate.yml`). Never commit generated data
   (`data/build/`, `data/snapshots/`, `*.osm.pbf`).
+- **Community routes**: rider submissions live in
+  `data/community/route-submissions.yaml`; only `status: verified` rows are
+  applied, and a verified row must carry the evidence URL and the verification
+  block. Never mark a row verified without checking its evidence. The workflow
+  and reviewer checklist are in
+  [docs/COMMUNITY-ROUTES.md](docs/COMMUNITY-ROUTES.md).
 - **AI-assisted work**: allowed and encouraged, but must be disclosed and
   human-verified. Read [AI_DISCLOSURE.md](AI_DISCLOSURE.md) and fill the AI
   section of the PR template. You are accountable for every line you submit.

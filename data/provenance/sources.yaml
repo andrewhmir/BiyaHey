@@ -121,16 +121,16 @@ sources:
       - "routing (software, not data)"
 
   - id: "crowd-reports"
-    name: "BiyaHey! community reports"
+    name: "BiyaHey! community route submissions"
     publisher: "BiyaHey! contributors"
-    url: "—"
+    url: "https://github.com/andrewhmir/BiyaHey/blob/main/docs/COMMUNITY-ROUTES.md"
     licence_spdx: "CC0-1.0"
     licence_url: "https://creativecommons.org/publicdomain/zero/1.0/"
-    coverage: "BiyaHey! crowd reports (phase 4)"
-    last_checked: "2026-11-01"
-    attribution: "Community reports — BiyaHey! contributors"
+    coverage: "Verified rider-submitted jeepney/UV Express route additions and corrections (v1, road modes)"
+    last_checked: "2026-11-27"
+    attribution: "Community-submitted routes and corrections — BiyaHey! contributors, dedicated to the public domain (CC0 1.0)"
     used_for:
-      - "crowd reports (phase 4)"
+      - "verified community route additions and corrections"
 
   # Derived row (`kind: "derived"`): computed by the BFF, not sourced from a
   # dataset. It therefore claims no dataset licence — SPDX `NOASSERTION`

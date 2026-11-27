@@ -11,7 +11,8 @@ services/api/      Fastify BFF (TypeScript): fares, provenance, MOTIS adapter
 services/routing/  pinned MOTIS 2.11.4 Docker image + NCR/national configs
 packages/shared/   browser-safe DTOs, fare engine, attribution helpers
 pipelines/         Python data build: download → osm clip → publish
-data/              provenance registry, fare matrices, curated routes (no build output)
+data/              provenance registry, fare matrices, curated routes, community
+                   route submissions (no build output)
 scripts/           dev, data-build, validate-data, check-fares, serve-web, perf-audit
 docs/              this page, integration guide, performance notes, screenshots
 ```
@@ -87,6 +88,7 @@ docker compose up -d --force-recreate --wait routing
 | `BIYAHEY_DATA_DIR` | api | repository `data/` | provenance registry, fares, curated inventory (compose mounts it at `/data`) |
 | `PORT` | api | `8787` | BFF listen port |
 | `BIYAHEY_ROUTING_CONFIG` | routing (compose) | `/etc/motis/config.yml` | set `/etc/motis/config.ph.yml` to serve the national graph |
+| `VITE_COMMUNITY_REPO_URL` | web (build/dev) | `https://github.com/andrewhmir/BiyaHey` | repository whose GitHub issue tracker receives `/contribute` submissions; set it to your fork on a self-hosted deployment |
 
 ## Checks
 

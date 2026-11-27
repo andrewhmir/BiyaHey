@@ -35,6 +35,23 @@ stage writes it into the feed's `LICENSE-DATA.txt` alongside the ODbL notice, an
 the licence gate enforces both (rulings R22/R32). The inventory remains a
 separate attributed data file in the repository.
 
+## Community route submissions — CC0 1.0
+
+`data/community/route-submissions.yaml` holds rider-submitted jeepney/UV Express
+route additions and corrections. Contributors dedicate their submissions to the
+public domain under **CC0 1.0**:
+
+> Community-submitted routes and corrections — BiyaHey! contributors, dedicated
+> to the public domain (CC0 1.0)
+
+Only rows marked `verified` by a maintainer are applied by the data build and
+the API; the evidence URL and the verification record ship with every applied
+row. The workflow and reviewer checklist are in
+[`docs/COMMUNITY-ROUTES.md`](../docs/COMMUNITY-ROUTES.md). The feed that
+contains these rows remains an ODbL 1.0 derived database of OSM content; CC0
+adds no share-alike obligation, and the `crowd-reports` attribution is still
+displayed because the app must show where its data came from.
+
 ## Fares and other government information
 
 `data/fares/*.yaml` transcribes published fare matrices and service terms from

@@ -6,7 +6,7 @@ the register cannot express: what is **never shipped**, how the generated GTFS
 derives from its sources, and what a reviewer must check before adding a dataset.
 It is owned by Task 8 because the licence gate is what enforces it (ruling R22).
 
-Last reviewed: 2026-11-01 (v1 data vintage).
+Last reviewed: 2026-11-27 (community route layer added).
 
 ## Never shipped: internal exploration only
 
@@ -80,6 +80,29 @@ are surveyed into OSM, the curated placeholder is replaced and the wiki-derived
 rows shrink. The CC BY-SA file remains the record of what was transcribed while
 any of it is still in use.
 
+### Community route submissions (CC0-1.0) — verified rider contributions
+
+`data/community/route-submissions.yaml` is the community layer: rider-submitted
+jeepney/UV Express route additions and corrections, each carrying the evidence
+URL it rests on and, once checked, a maintainer verification block
+(`data/community/schema/route-submissions.schema.json`). The contributor
+dedicates every row to the public domain under **CC0-1.0** (register id
+`crowd-reports`); no personal data beyond a chosen public handle is stored.
+
+Only `status: verified` rows are applied. The Python catalogue loader merges
+them into the GTFS build, and the BFF applies the same rows for wayfinding and
+for `crowd-reports` attribution on the affected legs. `pending`/`rejected` rows
+are an audit trail and never reach a rider. The workflow, verification ladder
+and reviewer checklist are in
+[`docs/COMMUNITY-ROUTES.md`](../../docs/COMMUNITY-ROUTES.md).
+
+Licence chain: the feed containing these rows remains an **ODbL 1.0** derived
+database of OSM content, and the curated inventory remains **CC BY-SA 2.0**.
+CC0 rows impose no new share-alike or attribution obligation; the `crowd-reports`
+attribution is stated anyway because the app must show where the data came
+from. A submission is never priced: rider fare observations stay in `notes` and
+are reviewed against the published matrix.
+
 ### Fares, rail fares, ferry line — government-published information
 
 `ltfrb-fares`, `rail-fares` and `mmda-ferry` are transcribed from government
@@ -98,7 +121,9 @@ They contribute fare amounts and attribution strings, not geometry.
   the fare matrix and the generated zip;
 - `build-report.json` — the coverage report: curated routes modelled/skipped,
   unresolved landmarks, OSM routes skipped, curated `source_url` /
-  `needs_verification` flags, and `blocked_datasets_checked: true`.
+  `needs_verification` flags, each row's `origin` (`inventory` or `community`)
+  and, for community rows, the `community_submission_id`, and
+  `blocked_datasets_checked: true`.
 
 ## Reviewer checklist
 

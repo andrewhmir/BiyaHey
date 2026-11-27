@@ -42,6 +42,12 @@ the **Figtree** typeface and a light canvas. The deployment contract is in
 - **Provenance in the app** — every dataset, publisher, licence, coverage and
   last-checked date comes from the BFF's `/sources`; About data lists what
   actually exists.
+- **Community route layer** — riders can submit a jeepney/UV route the feed is
+  missing or correct one that is wrong, from `/contribute` or a GitHub issue.
+  A maintainer verifies the evidence before the route is built into the feed;
+  only `verified` rows reach the map, and every affected leg carries the
+  `crowd-reports` provenance. Workflow:
+  [docs/COMMUNITY-ROUTES.md](docs/COMMUNITY-ROUTES.md).
 - **Honest Taglish UI, installable PWA** — mobile-first, WCAG 2.2 AA targets,
   English fallback, app-shell service worker and a web app manifest.
 
@@ -124,6 +130,7 @@ shown without its source and effectivity date. Details:
 | Repository code (`apps/`, `services/`, `packages/`, `pipelines/`, `scripts/`) | **MIT** ([LICENSE](LICENSE)) | |
 | Generated GTFS feed (`data/build/gtfs/gtfs.zip`) | **ODbL 1.0** | derived from OpenStreetMap; the notice ships inside the zip |
 | Curated jeepney/UV inventory (`data/routes/`) | **CC BY-SA 2.0** | OSM Wiki; attribution ships inside the GTFS |
+| Community route submissions (`data/community/`) | **CC0 1.0** | rider-contributed, verified before routing; workflow in [docs/COMMUNITY-ROUTES.md](docs/COMMUNITY-ROUTES.md) |
 | Fare matrices (`data/fares/`) | government public information, transcribed | LTFRB / LRTA / LRMC / MRT-3; effectivity dates always displayed |
 | Documentation (`docs/`, `README.md`, `CONTRIBUTING.md`) | **CC BY 4.0** | includes the screenshots |
 
@@ -143,6 +150,10 @@ CI (`.github/workflows/licence-gate.yml`).
   distance warning instead of an empty result or a fabricated ride.
 - **Mapping gaps.** OSM/GTFS coverage is uneven outside Metro Manila; the data
   page shows the datasets that exist rather than implying national completeness.
+- **The community layer is new.** The submission registry ships empty: a route
+  reaches the map only after a rider submits it and a maintainer verifies the
+  evidence, and a rider fare observation is reviewed against the published
+  matrix rather than priced straight from the submission.
 
 ## Contributing
 

@@ -1,0 +1,62 @@
+# BiyaHey! community route submissions — the rider-contributed route layer.
+#
+# W H A T   T H I S   I S
+# -----------------------
+# A verified community admission or correction to the jeepney / UV Express
+# catalogue. Only rows with `status: verified` are applied: the Python data
+# build merges them into the GTFS catalogue before routing, and the BFF applies
+# the same rows at boot for wayfinding lanes and `crowd-reports` provenance.
+# `pending` and `rejected` rows are kept as the audit trail and are never served.
+#
+# Every row is licensed CC0-1.0: the contributor dedicates the submission to the
+# public domain. That is what the provenance registry's `crowd-reports` row
+# states, so the submission data adds no new share-alike obligation to the
+# ODbL-derived feed.
+#
+# The full workflow, verification ladder and reviewer checklist live in
+# docs/COMMUNITY-ROUTES.md:
+#
+#   /docs/COMMUNITY-ROUTES.md
+#
+# SHAPE
+# -----
+#   submissions:
+#     - id: "sub-20261127-t123"        # stable, unique; see the schema pattern
+#       kind: "route-add"              # route-add | route-correction
+#       status: "pending"              # pending | verified | rejected
+#       contributor: "rider-handle"    # public handle/name only
+#       submitted_at: "2026-11-27"
+#       evidence_url: "https://..."    # what the claim rests on; https only
+#       route:                         # route-add only
+#         code: "T123"
+#         name: "Terminal A - Terminal B via Road"
+#         mode: "jeepney"              # jeepney | uv-express
+#         endpoints: ["Terminal A", "Terminal B"]
+#         via_roads: ["Road"]
+#         stop_landmarks: ["Terminal A", "Terminal B"]   # at least two
+#         headway_peak_min: null
+#         headway_offpeak_min: null
+#         typical_length_km: null
+#         operator: null
+#       patch:                         # route-correction only
+#         target: { code: "T101", mode: "jeepney" }
+#         fields: { stop_landmarks: ["Terminal A", "New Landmark", "Terminal B"] }
+#       verification:                  # required when status: verified
+#         verified_at: "2026-11-28"
+#         verified_by: "maintainer-handle"
+#         method: "second-source"      # field-observation | official-notice
+#                                      # | second-source | maintainer-review
+#         note: "Matched the operator notice at <url>, checked 2026-11-28."
+#       notes: "Fare looked like P15; not applied in v1."
+#
+# EMPTY ON PURPOSE
+# ----------------
+# No route is verified until a rider submits one and a maintainer checks the
+# evidence. This file is the honest starting point; it is the rails, not a
+# pretend community. Do not add a row without the evidence and the verification
+# block the schema requires.
+#
+# Validated by `npm run validate:data` against
+# data/community/schema/route-submissions.schema.json, and by
+# pipeline.community.load_submissions in the data build.
+submissions: []

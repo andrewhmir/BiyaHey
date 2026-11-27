@@ -1,0 +1,232 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "BiyaHey! community route submissions",
+  "description": "Shape of data/community/route-submissions.yaml. A rider-submitted route addition or correction, with the evidence it rests on and, once a maintainer has checked it, the verification record. Only rows whose status is 'verified' are applied by the data build and the BFF; pending and rejected rows are a permanent audit trail. Both this schema and pipeline.community.load_submissions validate the file; the workflow is described in docs/COMMUNITY-ROUTES.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["submissions"],
+  "properties": {
+    "submissions": {
+      "type": "array",
+      "description": "Community submissions in the order they were accepted into the file. Corrections are applied in this order before additions are appended.",
+      "items": { "$ref": "#/definitions/submission" }
+    }
+  },
+  "definitions": {
+    "date": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "ISO calendar date (YYYY-MM-DD)."
+    },
+    "httpsUrl": {
+      "type": "string",
+      "pattern": "^https://\\S+$",
+      "description": "Citable https URL. The contributor's evidence or the maintainer's corroborating source."
+    },
+    "routeCode": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]{2,8}$",
+      "description": "LTFRB route number exactly as published (T101, C20, M01, ...). Uppercase alphanumerics only, so the derived route id stays stable and matches the curated inventory's contract."
+    },
+    "mode": {
+      "enum": ["jeepney", "uv-express"],
+      "description": "Vehicle family. Drives the GTFS route-id prefix: jeep- / uv-. v1 is road public-utility vehicles only."
+    },
+    "endpoints": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "The two terminals the evidence names, in travel order. Never inferred."
+    },
+    "landmarks": {
+      "type": "array",
+      "minItems": 2,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Named stops/terminals in travel order. At least two by design: the publish stage skips a route with fewer than two resolvable landmarks, so a submission that cannot be routable is rejected at this boundary instead of disappearing silently."
+    },
+    "viaRoads": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Roads the route runs along, taken from the evidence in source order. Empty when the evidence names no road."
+    },
+    "headwayMin": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "description": "Headway in whole minutes, or null when the evidence publishes none. Never estimated; the build falls back to the pinned GTFS default."
+    },
+    "typicalLengthKm": {
+      "type": ["number", "null"],
+      "exclusiveMinimum": 0,
+      "description": "Published route length in kilometres, or null when the evidence states none. Never estimated."
+    },
+    "operator": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Operator named by the evidence, verbatim, or null when it names none. Null means 'not published', not 'no operator'."
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The full route row for a route-add. Mirrors a curated-inventory row minus source_url/needs_verification, which the loader derives from this submission.",
+      "required": [
+        "code",
+        "name",
+        "mode",
+        "endpoints",
+        "via_roads",
+        "stop_landmarks",
+        "headway_peak_min",
+        "headway_offpeak_min",
+        "typical_length_km",
+        "operator"
+      ],
+      "properties": {
+        "code": { "$ref": "#/definitions/routeCode" },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Route name as the evidence publishes it: '<first endpoint> - <second endpoint> via <roads>'."
+        },
+        "mode": { "$ref": "#/definitions/mode" },
+        "endpoints": { "$ref": "#/definitions/endpoints" },
+        "via_roads": { "$ref": "#/definitions/viaRoads" },
+        "stop_landmarks": { "$ref": "#/definitions/landmarks" },
+        "headway_peak_min": { "$ref": "#/definitions/headwayMin" },
+        "headway_offpeak_min": { "$ref": "#/definitions/headwayMin" },
+        "typical_length_km": { "$ref": "#/definitions/typicalLengthKm" },
+        "operator": { "$ref": "#/definitions/operator" }
+      }
+    },
+    "patchFields": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "Only the fields the correction actually changes. A field that is absent means 'unchanged'; a null value is a published null (e.g. headway not published), not a deletion.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "endpoints": { "$ref": "#/definitions/endpoints" },
+        "via_roads": { "$ref": "#/definitions/viaRoads" },
+        "stop_landmarks": { "$ref": "#/definitions/landmarks" },
+        "headway_peak_min": { "$ref": "#/definitions/headwayMin" },
+        "headway_offpeak_min": { "$ref": "#/definitions/headwayMin" },
+        "typical_length_km": { "$ref": "#/definitions/typicalLengthKm" },
+        "operator": { "$ref": "#/definitions/operator" }
+      }
+    },
+    "patch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "fields"],
+      "properties": {
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "mode"],
+          "description": "The existing catalogue row this correction applies to. A missing target is a build error, never a silent drop.",
+          "properties": {
+            "code": { "$ref": "#/definitions/routeCode" },
+            "mode": { "$ref": "#/definitions/mode" }
+          }
+        },
+        "fields": { "$ref": "#/definitions/patchFields" }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verified_at", "verified_by", "method", "note"],
+      "description": "Required when status is verified. Records who checked the submission, when, how, and what they checked. A verified row without this block cannot enter the catalogue.",
+      "properties": {
+        "verified_at": { "$ref": "#/definitions/date" },
+        "verified_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public handle or name of the maintainer who verified the row."
+        },
+        "method": {
+          "enum": [
+            "field-observation",
+            "official-notice",
+            "second-source",
+            "maintainer-review"
+          ],
+          "description": "How the claim was corroborated, per docs/COMMUNITY-ROUTES.md."
+        },
+        "note": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1000,
+          "description": "What was checked and against which evidence. Must name the corroborating source; never a bare 'verified'."
+        }
+      }
+    },
+    "submission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "status", "contributor", "submitted_at", "evidence_url"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^sub-\\d{8}-[a-z0-9-]{2,40}$",
+          "description": "Stable submission id, e.g. sub-20261127-t123. Unique in the file (the loader enforces uniqueness; JSON Schema cannot)."
+        },
+        "kind": {
+          "enum": ["route-add", "route-correction"],
+          "description": "route-add adds a route the catalogue does not have; route-correction patches fields of an existing row."
+        },
+        "status": {
+          "enum": ["pending", "verified", "rejected"],
+          "description": "Only verified rows are applied. pending is the default state on submission; rejected rows stay for the audit trail."
+        },
+        "contributor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public handle or display name the contributor chose. No other personal data is stored."
+        },
+        "submitted_at": { "$ref": "#/definitions/date" },
+        "evidence_url": { "$ref": "#/definitions/httpsUrl" },
+        "route": { "$ref": "#/definitions/route" },
+        "patch": { "$ref": "#/definitions/patch" },
+        "verification": { "$ref": "#/definitions/verification" },
+        "notes": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Optional contributor/reviewer note, including fare observations. Fares are not applied from a submission in v1."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "kind": { "const": "route-add" } },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["route"],
+            "not": { "required": ["patch"] }
+          }
+        },
+        {
+          "if": {
+            "properties": { "kind": { "const": "route-correction" } },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["patch"],
+            "not": { "required": ["route"] }
+          }
+        },
+        {
+          "if": {
+            "properties": { "status": { "const": "verified" } },
+            "required": ["status"]
+          },
+          "then": { "required": ["verification"] }
+        }
+      ]
+    }
+  }
+}
