@@ -9,10 +9,12 @@ import { defineConfig } from '@playwright/test';
  *   - `pwa.spec.ts` builds `dist/` and boots its own `vite preview` (:4173) and
  *     a CORS-configured BFF child (:8788), so it never depends on :5173.
  *
- * The Chromium binary is pre-installed in the dev image; pinning it here stops
- * Playwright from attempting a browser download.
+ * By default Playwright uses the browser its own version installed
+ * (`npx playwright install chromium`). A machine with a pre-installed browser
+ * can point `BIYAHEY_CHROME_PATH` at it; there is no hardcoded dev-image path
+ * (issue #18), so a stale cache cannot break the suite on another host.
  */
-const CHROME = '/home/sysadmin/.cache/ms-playwright/chromium-1187/chrome-linux/chrome';
+const CHROME = process.env.BIYAHEY_CHROME_PATH;
 
 export default defineConfig({
   testDir: './e2e',
@@ -25,7 +27,7 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: 'http://localhost:5173',
-    launchOptions: { executablePath: CHROME },
+    launchOptions: CHROME === undefined ? {} : { executablePath: CHROME },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'off',

@@ -46,9 +46,8 @@
 import { writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
-const CHROME =
-  process.env.CHROME_PATH ??
-  '/home/sysadmin/.cache/ms-playwright/chromium-1187/chrome-linux/chrome';
+// Playwright's installed browser by default; set CHROME_PATH to override.
+const CHROME = process.env.CHROME_PATH;
 
 const VIEWPORT = { width: 390, height: 844 };
 const CANVAS_SELECTOR = '.maplibregl-canvas';
@@ -604,7 +603,11 @@ async function main() {
     );
     return;
   }
-  const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
+  const browser = await chromium.launch(
+    CHROME === undefined
+      ? { args: ['--no-sandbox'] }
+      : { executablePath: CHROME, args: ['--no-sandbox'] },
+  );
   const all = [];
   try {
     for (const target of options.targets) {

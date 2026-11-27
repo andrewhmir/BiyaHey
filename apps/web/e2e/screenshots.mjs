@@ -15,9 +15,8 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const CHROME =
-  process.env.BIYAHEY_CHROMIUM ??
-  '/home/sysadmin/.cache/ms-playwright/chromium-1187/chrome-linux/chrome';
+// Playwright's installed browser by default; set BIYAHEY_CHROMIUM to override.
+const CHROME = process.env.BIYAHEY_CHROMIUM;
 const BASE = process.env.BIYAHEY_BASE_URL ?? 'http://localhost:5173';
 const CORRIDOR =
   '/plan?from=14.566719,121.045438&fromName=Guadalupe%2C%20Makati&dest=14.619478,121.051057&name=Cubao%2C%20Quezon%20City';
@@ -25,7 +24,7 @@ const OUT = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/screens
 
 mkdirSync(OUT, { recursive: true });
 
-const browser = await chromium.launch({ executablePath: CHROME, headless: true });
+const browser = await chromium.launch(CHROME === undefined ? { headless: true } : { executablePath: CHROME, headless: true });
 const written = [];
 
 async function capture(context, page, name) {
