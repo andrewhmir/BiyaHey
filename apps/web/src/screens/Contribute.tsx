@@ -594,7 +594,15 @@ export function Contribute() {
         </h2>
         <p className="mt-1 text-xs leading-relaxed text-ink-soft">{t('contribute.previewHint')}</p>
         {preview.length > 0 ? (
-          <pre className="mt-2 max-h-72 overflow-auto rounded-lg border border-line bg-white p-3 text-xs leading-relaxed text-ink">
+          <pre
+            // A scrollable region must be reachable by keyboard (axe
+            // scrollable-region-focusable); the preview is text only, so it
+            // takes focus itself.
+            tabIndex={0}
+            role="region"
+            aria-label={t('contribute.preview')}
+            className="mt-2 max-h-72 overflow-auto rounded-lg border border-line bg-white p-3 text-xs leading-relaxed text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          >
             {preview}
           </pre>
         ) : (

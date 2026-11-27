@@ -49,9 +49,17 @@ test.describe('community route contribution', () => {
     const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
     const critical = results.violations.filter((violation) => violation.impact === 'critical');
     console.log(
-      'axe /contribute: %d violation(s)',
+      'axe /contribute: %d violation(s)\n%s',
       results.violations.length,
-      results.violations.map((violation) => `[${violation.impact}] ${violation.id}`).join(', '),
+      results.violations
+        .map(
+          (violation) =>
+            `  [${violation.impact}] ${violation.id} — ${violation.nodes
+              .slice(0, 4)
+              .map((node) => node.target.join(' '))
+              .join(' | ')}`,
+        )
+        .join('\n') || '  (clean)',
     );
     expect(critical, 'critical axe violations on /contribute').toEqual([]);
 
