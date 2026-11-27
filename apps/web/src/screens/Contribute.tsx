@@ -574,7 +574,12 @@ export function Contribute() {
         </div>
 
         {status !== null ? (
-          <p role="status" aria-live="polite" className="text-sm font-medium text-success">
+          <p
+            role="status"
+            aria-live="polite"
+            className="flex items-center gap-1.5 text-sm font-medium text-ink"
+          >
+            <Check aria-hidden="true" className="size-4 shrink-0 text-brand" />
             {status}
           </p>
         ) : null}
