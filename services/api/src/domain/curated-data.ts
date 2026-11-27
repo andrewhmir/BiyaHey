@@ -2,6 +2,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { normalizeRouteId, type TricycleTerminal } from '../routing/map-itinerary.js';
+import {
+  applyCommunityLayer,
+  communityRouteId,
+  loadCommunitySubmissions,
+  type CommunityInventoryRow,
+} from './community.js';
 
 /** Curated data the plan adapter adds to the raw MOTIS itineraries. */
 export interface CuratedData {
@@ -15,6 +21,13 @@ export interface CuratedData {
    * live feed is OSM-relation-derived.
    */
   curatedRouteIds: ReadonlySet<string>;
+  /**
+   * Normalised route ids touched by a verified community submission — an added
+   * route or a corrected one. Kept separate from `curatedRouteIds` so a
+   * community-added route never claims the OSM Wiki inventory dataset; every id
+   * here also carries the `crowd-reports` source in the itinerary provenance.
+   */
+  communityRouteIds: ReadonlySet<string>;
   /**
    * Mapped tricycle terminals from the build artifact, used only to hint at a
    * walk leg (PH-wide coverage D5). Empty when the artifact is absent or carries
@@ -142,65 +155,68 @@ function loadFreeRideRoutes(dataDir: string): Set<string> {
   return routeIds;
 }
 
-interface CuratedInventory {
-  landmarks: Map<string, readonly string[]>;
-  routeIds: Set<string>;
-}
-
-function loadCuratedInventory(dataDir: string): CuratedInventory {
+function loadCuratedInventoryRows(dataDir: string): CommunityInventoryRow[] {
   const path = join(dataDir, INVENTORY_FILE);
-  const landmarks = new Map<string, readonly string[]>();
-  const routeIds = new Set<string>();
   if (!existsSync(path)) {
-    return { landmarks, routeIds };
+    return [];
   }
   const document = asRecord(readYaml(path));
   const routes = document === undefined ? undefined : asArray(document.routes);
   if (routes === undefined) {
     throw new Error(`Invalid curated inventory at ${path}: expected a "routes" array`);
   }
+  const rows: CommunityInventoryRow[] = [];
   for (const entry of routes) {
     const route = asRecord(entry);
     if (route === undefined) {
       continue;
     }
     const code = asString(route.code);
-    const mode = asString(route.mode);
-    if (code === undefined || mode === undefined) {
+    const mode = route.mode;
+    if (code === undefined || (mode !== 'jeepney' && mode !== 'uv-express')) {
       continue;
     }
-    const prefix = mode === 'jeepney' ? 'jeep' : mode === 'uv-express' ? 'uv' : undefined;
-    if (prefix === undefined) {
-      continue;
-    }
-    const routeId = `${prefix}-${code.toLowerCase()}`;
-    routeIds.add(routeId);
     const published = asArray(route.stop_landmarks)?.filter(
       (value): value is string => typeof value === 'string' && value.length > 0,
     );
-    if (published !== undefined) {
-      landmarks.set(routeId, published);
-    }
+    rows.push({ code, mode, stop_landmarks: published ?? [] });
   }
-  return { landmarks, routeIds };
+  return rows;
 }
 
 /**
- * Load the optional curated data files and built artifacts next to the
- * provenance registry.
+ * Load the optional curated data files, the verified community route layer and
+ * the built artifacts next to the provenance registry.
  *
  * Missing files are legitimate (a test data dir may only carry
- * `provenance/sources.yaml`); malformed hand-curated YAML fails at boot, where
- * an operator can see the error, rather than degrading every later plan
- * request. The machine-built tricycle terminal artifact is the exception: a
- * missing or corrupt artifact degrades to no walk hints and no error.
+ * `provenance/sources.yaml`); malformed hand-curated YAML or community registry
+ * fails at boot, where an operator can see the error, rather than degrading
+ * every later plan request. The machine-built tricycle terminal artifact is
+ * the exception: a missing or corrupt artifact degrades to no walk hints and no
+ * error.
  */
 export function loadCuratedData(dataDir: string): CuratedData {
-  const inventory = loadCuratedInventory(dataDir);
+  const inventoryRows = loadCuratedInventoryRows(dataDir);
+  // Verified community submissions may add a route or rewrite a row's
+  // wayfinding landmarks. A malformed registry (or a correction whose target is
+  // missing) fails boot here, where an operator can see it, instead of silently
+  // dropping a verified row on every plan.
+  const community = applyCommunityLayer(inventoryRows, loadCommunitySubmissions(dataDir));
+  const curatedLandmarks = new Map<string, readonly string[]>();
+  const curatedRouteIds = new Set<string>();
+  for (const row of inventoryRows) {
+    curatedRouteIds.add(communityRouteId(row.code, row.mode));
+  }
+  for (const row of community.rows) {
+    if (row.stop_landmarks.length > 0) {
+      curatedLandmarks.set(communityRouteId(row.code, row.mode), row.stop_landmarks);
+    }
+  }
   return {
     freeRideRouteIds: loadFreeRideRoutes(dataDir),
-    curatedLandmarks: inventory.landmarks,
-    curatedRouteIds: inventory.routeIds,
+    curatedLandmarks,
+    curatedRouteIds,
+    communityRouteIds: community.routeIds,
     tricycleTerminals: loadTricycleTerminals(dataDir),
   };
 }

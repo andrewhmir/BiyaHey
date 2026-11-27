@@ -31,6 +31,7 @@ const context: MapContext = {
   freeRideRouteIds: new Set<string>(),
   curatedLandmarks: new Map<string, readonly string[]>(),
   curatedRouteIds: new Set<string>(),
+  communityRouteIds: new Set<string>(),
   tricycleTerminals: [],
 };
 

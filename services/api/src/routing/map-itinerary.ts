@@ -43,6 +43,12 @@ export interface MapContext {
   /** Normalized route ids listed in the curated jeep/UV inventory. */
   curatedRouteIds: ReadonlySet<string>;
   /**
+   * Normalized route ids touched by a verified community submission (an added
+   * route or a corrected one). Such a leg carries the `crowd-reports` source in
+   * addition to whatever dataset produced the route itself.
+   */
+  communityRouteIds: ReadonlySet<string>;
+  /**
    * Mapped tricycle terminals used only to annotate walk legs (PH-wide
    * coverage D5). Empty when the build artifact is absent, in which case walk
    * legs stay unhinted and no error is raised.
@@ -638,6 +644,15 @@ function mapLeg(raw: unknown, context: MapContext): LegMapResult {
     // OSM-relation-derived jeep/UV routes (most of the live feed) must not
     // claim it, or `sources` would name a dataset the leg never consulted.
     sourceIds.push('osm-wiki-jeepney');
+  }
+  if (
+    normalizedRouteId !== undefined &&
+    context.communityRouteIds.has(normalizedRouteId)
+  ) {
+    // A verified rider submission added or corrected this route; the leg used
+    // that community data, so the provenance names it (and the PWA shows the
+    // community-verified badge). Only verified rows ever reach this set.
+    sourceIds.push('crowd-reports');
   }
   if (quote !== null && quote.source_id !== null) {
     sourceIds.push(quote.source_id);

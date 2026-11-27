@@ -149,6 +149,7 @@ describe('plausibility guard raw durations', () => {
     freeRideRouteIds: new Set<string>(),
     curatedLandmarks: new Map<string, readonly string[]>(),
     curatedRouteIds: new Set<string>(),
+    communityRouteIds: new Set<string>(),
     tricycleTerminals: [],
   };
 
@@ -219,6 +220,7 @@ describe('unsupported-mode gate and informal transfers', () => {
     freeRideRouteIds: new Set<string>(),
     curatedLandmarks: new Map<string, readonly string[]>(),
     curatedRouteIds: new Set<string>(),
+    communityRouteIds: new Set<string>(),
     tricycleTerminals: [],
   };
   const start = '2026-11-02T08:00:00Z';
@@ -346,6 +348,7 @@ describe('transit stop lists (R61)', () => {
     freeRideRouteIds: new Set<string>(),
     curatedLandmarks: new Map<string, readonly string[]>(),
     curatedRouteIds: new Set<string>(),
+    communityRouteIds: new Set<string>(),
     tricycleTerminals: [],
   };
   const start = '2026-11-02T08:00:00Z';
@@ -647,6 +650,7 @@ describe('leg geometry carry-through', () => {
     freeRideRouteIds: new Set<string>(),
     curatedLandmarks: new Map<string, readonly string[]>(),
     curatedRouteIds: new Set<string>(),
+    communityRouteIds: new Set<string>(),
     tricycleTerminals: [],
   };
   const start = '2026-11-02T08:00:00Z';
@@ -717,6 +721,7 @@ describe('tricycle legs with unpublished fares', () => {
     freeRideRouteIds: new Set<string>(),
     curatedLandmarks: new Map<string, readonly string[]>(),
     curatedRouteIds: new Set<string>(),
+    communityRouteIds: new Set<string>(),
     tricycleTerminals: [],
   };
   const start = '2026-11-02T08:00:00Z';
@@ -820,6 +825,7 @@ describe('tricycle terminal hints on walk legs', () => {
       freeRideRouteIds: new Set<string>(),
       curatedLandmarks: new Map<string, readonly string[]>(),
       curatedRouteIds: new Set<string>(),
+      communityRouteIds: new Set<string>(),
       tricycleTerminals: terminals,
     };
   }
@@ -972,6 +978,7 @@ describe('P2P services are served but never priced as an ordinary city bus', () 
     freeRideRouteIds: new Set<string>(),
     curatedLandmarks: new Map<string, readonly string[]>(),
     curatedRouteIds: new Set<string>(),
+    communityRouteIds: new Set<string>(),
     tricycleTerminals: [],
   };
   const start = '2026-11-02T08:00:00Z';
@@ -1048,5 +1055,59 @@ describe('P2P services are served but never priced as an ordinary city bus', () 
     expect(itinerary?.legs[0]?.fareNotPublished).toBeUndefined();
     expect(itinerary?.fareIncomplete).toBeUndefined();
     expect(itinerary?.fare.amount).toBeGreaterThan(0);
+  });
+});
+
+describe('community route provenance', () => {
+  const start = '2026-11-02T08:00:00Z';
+
+  function jeepneyLeg(routeId: string) {
+    return {
+      mode: 'BUS',
+      routeId,
+      routeShortName: routeId.split('-').pop(),
+      from: { name: 'Bagong Silang', lat: 14.75, lon: 121.05 },
+      to: { name: 'Novaliches', lat: 14.72, lon: 121.03 },
+      startTime: start,
+      endTime: start,
+      duration: 600,
+      distance: 4_200,
+    };
+  }
+
+  function context(overrides: Partial<MapContext>): MapContext {
+    return {
+      freeRideRouteIds: new Set<string>(),
+      curatedLandmarks: new Map<string, readonly string[]>(),
+      curatedRouteIds: new Set<string>(),
+      communityRouteIds: new Set<string>(),
+      tricycleTerminals: [],
+      ...overrides,
+    };
+  }
+
+  it('attributes a community-added route to crowd-reports, not the OSM Wiki inventory', () => {
+    const [itinerary] = mapPlanItineraries(
+      { itineraries: [{ duration: 600, legs: [jeepneyLeg('gtfs_jeep-T123')] }] },
+      context({ communityRouteIds: new Set(['jeep-t123']) }),
+    );
+
+    const sourceIds = itinerary?.legs[0]?.sourceIds ?? [];
+    expect(sourceIds).toEqual(expect.arrayContaining(['osm', 'crowd-reports']));
+    expect(sourceIds).not.toContain('osm-wiki-jeepney');
+  });
+
+  it('keeps the curated dataset and adds crowd-reports for a corrected route', () => {
+    const [itinerary] = mapPlanItineraries(
+      { itineraries: [{ duration: 600, legs: [jeepneyLeg('gtfs_jeep-T101')] }] },
+      context({
+        curatedRouteIds: new Set(['jeep-t101']),
+        communityRouteIds: new Set(['jeep-t101']),
+      }),
+    );
+
+    expect(itinerary?.legs[0]?.sourceIds).toEqual(
+      expect.arrayContaining(['osm', 'osm-wiki-jeepney', 'crowd-reports']),
+    );
   });
 });
