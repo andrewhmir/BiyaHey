@@ -1,3 +1,7 @@
+/**
+ * The router and route-level code splitting: `Home` ships in the entry chunk and
+ * every other screen is lazy-loaded into the panel's `<Outlet />` slot.
+ */
 import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
@@ -62,6 +66,7 @@ function screen(Component: LazyExoticComponent<ComponentType>, detent: Detent) {
   );
 }
 
+/** Root component: locale provider, browser router and the full route table. */
 export function App() {
   return (
     <LocaleProvider>

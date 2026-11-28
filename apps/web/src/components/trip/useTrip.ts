@@ -1,3 +1,7 @@
+/**
+ * Resolve a `/trip/:id` link to an itinerary: the in-memory plan cache first,
+ * then saved trips and recent history, recording a fresh hit as a recent trip.
+ */
 import type { DataSource, ItineraryDto } from '@biyahey/shared';
 import { useEffect, useMemo } from 'react';
 import { cachedTrip } from '../../lib/planCache';

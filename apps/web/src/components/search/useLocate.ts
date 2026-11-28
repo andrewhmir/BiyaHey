@@ -1,15 +1,23 @@
+/**
+ * One-shot device geolocation for the directions form: the rider asks for a fix,
+ * and the hook reports locating / denied / unavailable / timeout / unsupported so
+ * the form can show honest copy.
+ */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** One bounded geolocation read: the browser has to answer inside this window. */
 export const GEOLOCATION_TIMEOUT_MS = 8_000;
 
+/** Why a location read failed; each maps to its own honest copy. */
 export type LocateFailure = 'denied' | 'unavailable' | 'timeout' | 'unsupported';
 
+/** The location read's state machine; `idle` after a successful fix. */
 export type LocateState =
   | { status: 'idle' }
   | { status: 'locating' }
   | { status: 'failed'; reason: LocateFailure };
 
+/** Copy key for each failure reason, so the form never invents a message. */
 export const LOCATE_FAILURE_KEYS: Record<LocateFailure, string> = {
   denied: 'search.locateDenied',
   unavailable: 'search.locateUnavailable',

@@ -1,0 +1,504 @@
+# Web app
+
+How the BiyaHey! PWA is built: the app shell, every screen, how a trip lives in
+the URL, the client data and map layers, the Taglish copy system, and the
+offline/PWA behaviour. Read this before changing `apps/web/`. Run and test
+commands are in [DEVELOPMENT.md](DEVELOPMENT.md) and [TESTING.md](TESTING.md);
+the HTTP contract the app consumes is [API.md](API.md).
+
+## Stack and entry points
+
+The workspace is `apps/web` (package `@biyahey/web`): React 19, React Router 7,
+TypeScript, Vite, Tailwind CSS v4 and MapLibre GL, built into an installable PWA
+with `vite-plugin-pwa`.
+
+| File | Role |
+|---|---|
+| [`apps/web/src/main.tsx`](../apps/web/src/main.tsx) | Mounts `<App>` and starts the idle data prefetch after the first paint |
+| [`apps/web/src/app.tsx`](../apps/web/src/app.tsx) | `LocaleProvider` + `BrowserRouter` + the route table |
+| [`apps/web/src/components/Layout.tsx`](../apps/web/src/components/Layout.tsx) | App chrome, the persistent map and the panel every screen renders into |
+| [`apps/web/src/i18n.tsx`](../apps/web/src/i18n.tsx) | Locale context and the bound `t()` |
+| [`apps/web/src/copy.ts`](../apps/web/src/copy.ts) | Every rider-facing string, Taglish and English |
+| [`apps/web/src/theme.css`](../apps/web/src/theme.css) | Tailwind entry, design tokens, font faces, global a11y rules |
+| [`apps/web/vite.config.ts`](../apps/web/vite.config.ts) | Vite, PWA plugin, service-worker caching, dev-server compression |
+
+## App shell
+
+There is one page, not eight. [`Layout.tsx`](../apps/web/src/components/Layout.tsx)
+renders the header, one persistent MapLibre map and one panel; a screen only
+fills the panel. Navigating between screens never re-creates the map.
+
+- **Header** ([`components/Header.tsx`](../apps/web/src/components/Header.tsx)):
+  a navy utility bar on desktop (data link, GitHub, language toggle) over a white
+  service bar with the brand link, nav (`/search`, `/saved`, `/sources`) and, on
+  phones, the language toggle and a saved-trips button.
+- **Skip link**: the first focusable element jumps to `<main id="main">`.
+- **Map**: loaded lazily behind the shell so MapLibre (~1 MB) never blocks the
+  first paint. The map credit ([`MapCredit.tsx`](../apps/web/src/components/MapCredit.tsx))
+  is painted by the shell, independent of the map chunk.
+- **Panel** ([`components/Panel.tsx`](../apps/web/src/components/Panel.tsx)):
+  a bottom sheet on phones and a fixed 400 px sidebar at `lg` (1024 px and up).
+  On mobile it has three detents:
+
+| Detent | Height | Used by |
+|---|---|---|
+| `peek` | `35dvh`, min 232 px | Home |
+| `half` | `58dvh` | Route options, trip detail, live walkthrough |
+| `full` | `92dvh` | Search, saved, data sources, contribute |
+
+A screen asks for its detent with `usePanelDetent(detent)`. The panel's first
+render derives the same detent from `window.location.pathname`
+(`initialDetentFor`), so a cold deep link paints the sheet at its final height
+instead of animating on the first frame. The handle button cycles
+peek → half → full → peek.
+
+The panel measures itself with a `ResizeObserver` and publishes the covered
+height through `mapActions.setInset`, so camera fits keep the drawn route
+visible above the sheet. On desktop the map sits beside the sidebar, so the
+inset is zero.
+
+## Routes and screens
+
+Routes are declared in [`app.tsx`](../apps/web/src/app.tsx). `Home` is the only
+eagerly imported screen; every other screen is a `React.lazy` chunk (see
+[Code splitting](#code-splitting-and-lazy-loading)). Unknown paths fall back to
+Home.
+
+| Path | Screen | File | Panel detent |
+|---|---|---|---|
+| `/` | Home: search pill, saved/data shortcuts, recent trips | [`screens/Home.tsx`](../apps/web/src/screens/Home.tsx) | peek |
+| `/search` | Directions form: From, up to two via stops, To, typeahead | [`screens/Search.tsx`](../apps/web/src/screens/Search.tsx) | full |
+| `/plan` | Route options for the trip in the URL | [`screens/Results.tsx`](../apps/web/src/screens/Results.tsx) | half |
+| `/trip/:id` | Trip detail: timeline, fares, save | [`screens/Trip.tsx`](../apps/web/src/screens/Trip.tsx) | half |
+| `/trip/:id/live` | Leg-by-leg walkthrough (no live tracking) | [`screens/Live.tsx`](../apps/web/src/screens/Live.tsx) | half |
+| `/saved` | Saved trips and 30-day recents, readable offline | [`screens/Saved.tsx`](../apps/web/src/screens/Saved.tsx) | full |
+| `/sources` | About data: provenance, licences, fare-matrix status | [`screens/AboutData.tsx`](../apps/web/src/screens/AboutData.tsx) | full |
+| `/contribute` | Community route submission form | [`screens/Contribute.tsx`](../apps/web/src/screens/Contribute.tsx) | full |
+
+The shell is rendered by a parent route (`<Route element={<Layout />}>` with the
+screens as children), so all paths share one map, header and panel.
+
+## The URL is the trip state
+
+There is no global trip store: a trip is the query string. Helpers live in
+[`lib/trip.ts`](../apps/web/src/lib/trip.ts).
+
+| Parameter | Meaning |
+|---|---|
+| `from` | Origin as `lat,lon` |
+| `fromName` | Rider-readable origin label (optional, display only) |
+| `dest` | Destination as `lat,lon` |
+| `name` | Rider-readable destination label (optional, display only) |
+| `via` | JSON array of up to two served via stops, each `{lat, lon, stopId, name}` |
+
+`parseTripParams()` never throws: malformed coordinates are dropped, a bad `via`
+entry is skipped rather than failing the whole array, and out-of-range values are
+rejected. `buildTripQuery()` rebuilds the same string (the `via` payload is
+encoded exactly once) and `buildPlanPath()` / `buildSearchPath()` wrap it as
+`/plan?...` / `/search?...`. `MAX_TRIP_STOPS` is 2 because MOTIS accepts at most
+two `via` stops.
+
+The URL round-trips through the flow:
+
+- The search form pre-fills from the query string and navigates to
+  `buildPlanPath(draft)` on submit.
+- Route options parse the same query into a `POST /plan` body with
+  `planRequestFor()`, so a shared `/plan?...` link needs no client state.
+- Each route card's detail link carries the query to `/trip/:id` (plus the
+  rider's place labels), so the trip screen can show real names instead of
+  router placeholders such as `END` or `Platform 12`.
+- The trip's back link is the `/plan` URL it came from (`planPathFor`) or the
+  parsed query when the URL still has both endpoints; the Edit action on route
+  options goes back to `/search` with the query preserved.
+- "Start trip" links to `/trip/:id/live` keeping `location.search`, and the
+  walkthrough's back link keeps it too.
+
+The deployment consequence: a static host must serve `index.html` for unknown
+paths (SPA history fallback) or deep links break. See
+[INTEGRATION.md](INTEGRATION.md).
+
+## Data layer
+
+All server reads go through one BFF client; the app never calls MOTIS and never
+computes a fare. The domain types are browser-safe exports from
+[`packages/shared/src`](../packages/shared/src/index.ts).
+
+### BFF client — `lib/api.ts`
+
+[`lib/api.ts`](../apps/web/src/lib/api.ts) owns the base URL, timeout, error
+shape and the small stale-while-revalidate cache.
+
+- **Base URL**: `VITE_API_URL`, inlined at build time, defaulting to
+  `http://localhost:8787`.
+- **Timeout**: every request aborts after 8 s (`TIMEOUT_MS`) and surfaces an
+  `ApiError`.
+- **Error codes** (`ApiError.code`): `network`, `timeout`, `aborted`, `http`
+  (with `status`). Screens branch on the code, not on message text.
+- **Request functions**: `searchPlaces()` (`GET /search?q=&near=`),
+  `planTrip()` (`POST /plan`), `revalidateSources()` / `fetchSources()`
+  (`GET /sources`), `revalidateFaresStatus()` / `fetchFaresStatus()`
+  (`GET /fares/status`), plus synchronous `cachedSources()` /
+  `cachedFaresStatus()` for a first render with no skeleton.
+
+The two registry GETs share a stale-while-revalidate cache:
+
+| Setting | Value |
+|---|---|
+| Cache keys | `sources`, `fares/status` |
+| Memory cache | `Map` for the current visit |
+| `sessionStorage` prefix | `biyahey.v1:swr:` |
+| Fresh window (`FRESH_MS`) | 60 s, matching the BFF's `Cache-Control: max-age=60` |
+| Session TTL | 10 min; an older tab revalidates on the next read |
+| Dedupe | one in-flight request per key, shared by the prefetch and screen mounts |
+
+A cached payload younger than the fresh window is returned without a network
+read; otherwise the cached data still paints and one shared background request
+revalidates it. Data restored from `sessionStorage` is re-validated with a type
+guard, because storage is not a type system. If the background revalidation
+fails, a screen with data keeps showing it; a cold screen shows its error state.
+
+### Idle prefetch — `lib/prefetch.ts`
+
+[`lib/prefetch.ts`](../apps/web/src/lib/prefetch.ts) warms `GET /sources` and
+`GET /fares/status` once, off the critical path: after the `load` event and the
+first-contentful-paint entry, on `requestIdleCallback` (2.5 s timeout) or a
+1.5 s fallback, and only when the browser does not report `saveData`. Failures
+are silent; the screens keep their own error UI. The prefetch goes through the
+same cache and dedupe rules, so it cannot double-fetch against a screen mount.
+
+### Plan cache — `lib/planCache.ts`
+
+[`lib/planCache.ts`](../apps/web/src/lib/planCache.ts) is an in-memory
+`Map<itineraryId, {itinerary, sources}>`. `rememberPlan()` clears it and stores
+every itinerary of the latest `POST /plan`; `/trip/:id` and `/trip/:id/live`
+read it through `cachedTrip()`. The cache is deliberately not persisted: after a
+reload a trip URL resolves from the saved snapshot (or a recent trip), never
+from a stale plan. That is why a cold trip link shows "Saved snapshot (no live
+ETA)" rather than fresh numbers.
+
+### Saved trips and recents — `lib/saved.ts`
+
+[`lib/saved.ts`](../apps/web/src/lib/saved.ts) persists snapshots in
+`localStorage`, namespaced and versioned so a shape change cannot silently lie:
+
+| Key | Contents |
+|---|---|
+| `biyahey.v3:saved` | Up to 50 saved snapshots |
+| `biyahey.v3:recents` | Up to 20 recently opened fresh plans |
+| `biyahey.v3:locale` | Chosen locale (owned by `i18n.tsx`) |
+
+A `SavedTrip` stores the itinerary as planned, the `sources[]` that produced it,
+`savedAt`, an optional rider nickname and optional origin/destination labels.
+`isSavedTrip()` rejects malformed rows on read. Recents older than 30 days are
+filtered out on read, and every read tolerates blocked storage by returning an
+empty list. `saveTrip()` never duplicates an itinerary id and keeps the list
+capped; delete, rename, restore and the 6-second undo live in the Saved screen.
+
+Staleness is computed, not stored, by
+[`components/saved/staleness.ts`](../apps/web/src/components/saved/staleness.ts):
+a snapshot older than 30 days is `expired`; one priced by the LTFRB PUV matrix
+(`ltfrb-fares`) is `fare-changed` when the current matrix date differs, else
+`fresh`; everything else (rail, ferry, mixed, offline) is `unknown`. The screen
+never presents `unknown` as fresh, and a failed fare-status request can never
+blank the stored lists.
+
+## Map architecture
+
+### Store — `map/store.ts`
+
+[`map/store.ts`](../apps/web/src/map/store.ts) is a tiny external store read with
+`useSyncExternalStore`. Screens and the map both write through `mapActions`, so
+one state decides what the map draws.
+
+| State | Meaning |
+|---|---|
+| `mode` | `home` (nothing drawn), `options` (every alternative), `detail` (one itinerary) |
+| `itineraries`, `selectedId` | The plan and the emphasised option |
+| `activeLegIndex` | Focused leg in detail mode |
+| `endpoints` | Origin / via / destination pins |
+| `sources` | Provenance rows for the drawn data |
+| `userLocation` | Device fix, when the rider asks for one |
+| `fit` | `{kind, nonce}`; every camera refit bumps the nonce |
+| `inset` | Chrome pixels covering the map, published by the panel |
+| `loading` | True while a plan the map is drawing is in flight |
+
+Actions: `reset`, `showOptions` (draws all, selects the first), `selectItinerary`
+(options mode only), `showDetail` (one itinerary, optional active leg),
+`focusLeg` (detail mode only), `setUserLocation`, `setSources`, `setLoading` and
+`setInset`. `endpointsFromDraft()` turns a URL draft into pins.
+
+`useShowDetail` waits for the panel's half detent to settle before fitting, so
+the first camera move is calculated against the sheet's final height.
+
+### Rendering — `map/MapCanvas.tsx`
+
+[`MapCanvas.tsx`](../apps/web/src/map/MapCanvas.tsx) lazy-loads MapLibre, points
+its worker at the Vite-emitted asset, and draws `/map/style.json` — a
+self-hosted, trimmed OpenFreeMap Liberty style (built by
+`npm run map:style`) rather than a cross-origin style fetch. The map starts at
+central Metro Manila (`[120.9842, 14.5995]`, zoom 11), disables rotation and
+world copies, and turns off tile fade-in.
+
+Two GeoJSON sources are added on `style.load`:
+
+| Layer | What it paints |
+|---|---|
+| `route-other` | Unselected alternatives, grey |
+| `route-selected` | Selected non-walk legs, mode colour |
+| `route-selected-walk` | Selected walk legs, grey dashed |
+| `route-active` | Halo behind the focused leg |
+| `pin-dot` | Origin (green), destination (red), via (grey) |
+| `pin-user` | The device location (brand blue) |
+
+Leg geometry comes from the itinerary's encoded polyline
+(`decodePolyline`) or, when absent, a straight line between the leg endpoints.
+Colours come from [`map/modes.ts`](../apps/web/src/map/modes.ts) and are shared
+with the mode ribbons and the timeline:
+
+| Mode | Colour |
+|---|---|
+| walk | `#6b7280` |
+| jeepney | `#00af5f` |
+| bus | `#ff4d00` |
+| MRT-3 / LRT-1 / LRT-2 | `#0066eb` |
+| ferry | `#0ea5e9` |
+| UV Express | `#7c3aed` |
+| P2P | `#0052bc` |
+| tricycle | `#d97706` |
+
+Mode labels are copy keys, not colours: every ribbon chip and timeline row
+carries the mode name in text, so colour is never the only signal.
+
+### Camera fit and active leg
+
+`fit.kind` is `all` (every drawn alternative), `selected` (the selected
+itinerary) or `active-leg` (one leg). `updateMap()` runs `fitBounds()` with
+padding `top 64`, `right 48`, `bottom max(48, inset.bottom + 24)` and
+`left max(48, inset.left + 24)`, capped at zoom 16.5 with a 700 ms animation,
+and handles each nonce once.
+
+Tapping the map in options mode selects that route; in detail mode it toggles
+the focused leg. Tapping a timeline step or using the live walkthrough's
+Previous/Next calls `focusLeg`, and the camera follows. Hover highlighting is
+desktop-only, coalesced into one `queryRenderedFeatures` per animation frame,
+and skipped when no input can hover.
+
+A locate button performs one bounded geolocation read (8 s) and flies to the
+fix; a denial or timeout leaves the map usable. The basemap attribution
+(OpenStreetMap, OpenFreeMap, OpenMapTiles) is always painted by `MapCredit`.
+
+## Copy and i18n
+
+`src/i18n.tsx` provides `LocaleProvider` and `useCopy()`, which returns
+`{locale, setLocale, t}`. `t(key, vars)` is the only way a screen may produce
+rider-facing text, and the default locale is **Taglish (`tl`)**.
+
+- The dictionary lives in [`copy.ts`](../apps/web/src/copy.ts) as one object per
+  locale with the same keys. `Base` (`tl`) defines the key type; English is
+  typed as `Record<StringKey, string>`, so a missing or misspelled key fails
+  `tsc` rather than a runtime lookup.
+- `translate()` looks up the selected locale, falls back to `tl`, then to the
+  key itself, so a missing string can never break a render.
+- `{name}` placeholders are filled by `fill()`; use them for counts, times,
+  amounts and names rather than concatenating sentences.
+- Keys are grouped by screen with section comments (`home.*`, `search.*`,
+  `routes.*`, `trip.*`, `saved.*`, `about.*`, `contribute.*`, `mode.*`, …).
+  Keys shared by more than one screen live under `common.*`.
+- Copy is plain-language Taglish first, then English. Filipino loanwords riders
+  actually use (`sakay`, `baba`, `lipat`, `pamasahe`) are kept. Avoid jargon and
+  never hardcode a sentence, `aria-label`, title or status message in a
+  component — including numbers and units.
+- The chosen locale is stored under `biyahey.v3:locale`; `document.documentElement.lang`
+  follows it, and the header's `LocaleToggle` renders a `role="group"` with a
+  pressed state per language.
+- For pure helpers and module-level constants, `defaultT` binds the default
+  locale without a React context.
+
+## Theming, layout and accessibility
+
+Tokens are defined in [`theme.css`](../apps/web/src/theme.css) with Tailwind v4
+`@theme` and used by class name (`bg-brand`, `text-ink-soft`, `border-line`, …);
+components do not use raw hex colours.
+
+| Token group | Examples |
+|---|---|
+| Brand | `brand #0066eb`, `brand-strong #0052bc`, `brand-deep #00439b`, `brand-tint #e6f0fd` |
+| Text | `ink #212529`, `ink-soft #495057`, `ink-faint #6b7280` |
+| Surface | `canvas #f8f9fa`, `navy #162556`, `line #e9ecef`, `line-strong #dee2e6` |
+| Status | `success #00af5f`, `warning #ffb900`, `danger #e12e2e` |
+| Accent | `accent #ff4d00` |
+
+Figtree is self-hosted as two variable `woff2` files under
+`apps/web/public/fonts/` (SIL OFL 1.1, licence file beside them), preloaded for
+latin and loaded with `font-display: swap`; there is no render-blocking Google
+Fonts request. Map mode colours are data, not theme: they live in `map/modes.ts`
+and are mirrored as `--color-mode-*` tokens.
+
+The app targets **WCAG 2.2 AA**:
+
+- one `<h1>` per screen and a sensible heading order;
+- real `<button>` / `<a>` elements, never clickable `div`s;
+- `aria-label` on icon-only controls (map locate, delete, rename, close, …);
+- visible focus: global `:focus-visible` outline (2 px brand, 2 px offset), plus
+  explicit `focus-visible` classes on custom cards and inputs;
+- 48 px (Tailwind `min-h-12`) minimum targets for entry-point controls;
+- `aria-live="polite"` status regions for loading, saved/deleted, fare and
+  selection announcements, with `sr-only` text where the visual change is a
+  colour or an icon;
+- tabs (`Saved`) implement `role="tablist"` with Arrow/Home/End keyboard
+  handling, `aria-selected`, `tabIndex` and `aria-controls`;
+- `prefers-reduced-motion: reduce` disables animations, transitions and smooth
+  scrolling;
+- colour is never the only signal: mode ribbons carry labels, walk-fallback
+  badges are text, and the panel handle has an accessible name;
+- a skip link is the first focusable element.
+
+The Playwright accessibility spec scans the core routes with the `wcag2a`,
+`wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22a` and `wcag22aa` axe tags. It fails
+on `critical` findings and reports `serious` ones (for example contrast) in its
+JSON report, so a regression is visible even when the run can go green. Details
+in [TESTING.md](TESTING.md).
+
+## PWA and offline behaviour
+
+`vite-plugin-pwa` is configured in
+[`vite.config.ts`](../apps/web/vite.config.ts):
+
+- **Manifest**: id and `start_url` `/`, scope `/`, `display: standalone`,
+  `orientation: portrait`, `lang: tl`, name/short name, theme `#0066eb`,
+  background `#f8f9fa`, and 192/512/maskable icons under `public/icons/`.
+  `index.html` carries the matching `theme-color` meta tag.
+- **Registration**: `registerType: 'autoUpdate'` with automatic injection; the
+  build emits `registerSW.js`. A new build is swapped in by the service worker
+  without an in-app prompt.
+- **Precache**: the app shell (`js`, `mjs`, `css`, `html`, `svg`, `png`,
+  `woff2`, `json`) plus the web manifest, with `navigationPreload`,
+  `navigateFallback: '/index.html'`, a denylist for `/api/` and
+  `cleanupOutdatedCaches`.
+- **Runtime caching**:
+
+| Pattern | Strategy | Cache |
+|---|---|---|
+| `/api/sources`, `/api/fares/status` | `NetworkFirst`, 3 s network timeout | `biyahey-api-data`, 8 entries, 24 h |
+| `tiles.openfreemap.org` | `CacheFirst` | `biyahey-map-tiles`, 600 entries, 30 days |
+| Google Fonts hosts | `StaleWhileRevalidate` | `biyahey-fonts`, 20 entries (the font is self-hosted; this rule only covers stray references) |
+
+The dev server deliberately has **no service worker**, so installability and
+offline behaviour are checked against a production build — `npm run build` plus
+`npm run preview:web` (the repository's preview server, which also proxies
+`/api`), or the PWA spec's own build/preview child processes. The app shell is
+cached on first load, so a repeat visit paints from cache while the service
+worker revalidates in the background.
+
+Offline, the app boots from the precached shell and trip data comes from
+`localStorage`: a saved trip reopens from its snapshot with its "Saved route (no
+live data)" label and fare effectivity date, and `/saved` shows its offline
+badge. Anything that was never saved or opened cannot be planned offline — the
+UI says so rather than inventing data.
+
+There is no custom in-app install banner. The manifest and service worker make
+the app installable through the browser's own install UI; the `app.install*`,
+`app.updateReady` and `app.offlineReady` strings in `copy.ts` are present in the
+dictionary but are not currently rendered by a component.
+
+## Community route contribution
+
+`/contribute` is a rider-facing form backed by one pure builder,
+[`lib/community.ts`](../apps/web/src/lib/community.ts). It supports two kinds —
+a new route (`route-add`) and a correction to an existing one
+(`route-correction`) — for jeepney and UV Express, the road modes the inventory
+covers.
+
+- `validateCommunityDraft()` returns machine-readable `{field, code}` errors
+  (`required`, `format`, `range`, `licence`, `unchanged`); the screen maps codes
+  to localized copy and focuses the first failing field. Route codes are
+  uppercased and must be 2–8 characters (`A–Z`, `0–9`); evidence must be an
+  `https://` URL; a new route needs both endpoints and at least two named stop
+  landmarks; a correction must change at least one field; the CC0 consent is
+  required.
+- `draftToSubmissionYaml()` renders the exact `pending` row that would go into
+  `data/community/route-submissions.yaml`, with a suggested id
+  `sub-YYYYMMDD-<code>-add|fix`. A correction emits a `patch` containing only
+  the changed fields — blank fields stay out instead of being written as
+  `null`.
+- **Open a GitHub issue** builds a prefilled issue URL (title, fenced YAML body,
+  contributor checklist, `community-route` label) against the configured
+  repository. `VITE_COMMUNITY_REPO_URL` sets that repository; it defaults to
+  the upstream project, and a self-hosted deployment should point it at its own
+  fork.
+- **Copy YAML** / **Download YAML** export the same row for another channel.
+  The download filename is `<submission-id>.yaml`.
+
+The app stores nothing server-side. A maintainer checks the evidence before a
+row becomes `verified`, and only verified rows reach the feed and the map. The
+workflow, guardrails and reviewer checklist are
+[COMMUNITY-ROUTES.md](COMMUNITY-ROUTES.md); the build pipeline side is in
+[PIPELINES.md](PIPELINES.md) and [DATA.md](DATA.md).
+
+## Code splitting and lazy loading
+
+Route-level splitting keeps the entry chunk small:
+
+- `Home` is imported eagerly (it is the entry screen).
+- `Search`, `Results`, `Trip`, `Live`, `Saved`, `AboutData` and `Contribute` are
+  `React.lazy` chunks fetched the first time their route is visited.
+- Each lazy route renders inside a `Suspense` fallback that claims the same
+  panel detent as the arriving screen (`PanelScreenFallback`), so the sheet does
+  not jump while a chunk streams in.
+- `MapCanvas` is a separate lazy chunk because MapLibre is the heavy
+  dependency; the shell and panel paint before the map chunk lands.
+- The PWA service worker precaches the lazy chunks, so an offline reload still
+  resolves every screen.
+- The build sets `manifest: true` (used by the preview server), drops the
+  `modulePreload` polyfill for browsers that support it natively, and keeps
+  previously hashed files during preview builds so a page loaded just before a
+  rebuild still finds its chunks.
+
+## Adding to the app
+
+**A screen**
+
+1. Add `src/screens/YourScreen.tsx` exporting the component; call
+   `usePanelDetent('peek' | 'half' | 'full')` and render into the panel only.
+2. Add a `React.lazy` import and a `<Route>` in
+   [`app.tsx`](../apps/web/src/app.tsx), wrapped with the existing `screen()`
+   helper so it gets the right fallback detent.
+3. If the path is new, add it to `initialDetentFor()` in
+   [`Panel.tsx`](../apps/web/src/components/Panel.tsx) so a cold deep link opens
+   at the right height.
+4. Add copy keys to both dictionaries in
+   [`copy.ts`](../apps/web/src/copy.ts) — Taglish first, then English. Never
+   hardcode a string.
+5. If the screen draws routes, go through `mapActions`; do not create a second
+   map or a second store.
+6. Add unit tests for pure logic in `src/lib/` and, if the screen is a browser
+   flow, a Playwright spec under `apps/web/e2e/` (see [TESTING.md](TESTING.md)).
+
+**A component**
+
+Put it under the matching `src/components/<area>/` folder, use the theme tokens
+and `t()` for all text, give icon-only controls an `aria-label`, keep entry-point
+targets at least 48 px, and let colour be an accent rather than the only signal.
+Reusable map colours/labels belong in `src/map/modes.ts`.
+
+**A copy key**
+
+Add it to the `tl` object first (that defines the key type), then add the same
+key to `en` — `tsc` fails if English lags. Use `{placeholders}` for values,
+group the key under the screen's existing prefix, and run `npm run typecheck`.
+
+## Where to read next
+
+- [DEVELOPMENT.md](DEVELOPMENT.md): local stack, ports, env vars, data build,
+  the preview server and the checks.
+- [TESTING.md](TESTING.md): unit, integration, Playwright, pipeline and CI
+  layers, plus the manual release checklist.
+- [API.md](API.md): the BFF endpoints and response shapes this app consumes.
+- [ARCHITECTURE.md](ARCHITECTURE.md): how the PWA, BFF, MOTIS and data pipeline
+  fit together.
+- [PERFORMANCE.md](PERFORMANCE.md): measured load numbers, the fast preview
+  path and the cache policy.
+- [COMMUNITY-ROUTES.md](COMMUNITY-ROUTES.md): the submission and verification
+  workflow behind `/contribute`.
+- [`CONTRIBUTING.md`](../CONTRIBUTING.md): commit, copy, design and
+  accessibility conventions.

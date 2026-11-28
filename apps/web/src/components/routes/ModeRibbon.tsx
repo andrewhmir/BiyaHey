@@ -1,3 +1,7 @@
+/**
+ * The proportional mode ribbon used on route cards: one segment per leg, sized
+ * by duration and coloured by mode.
+ */
 import type { LegDto } from '@biyahey/shared';
 import { useCopy } from '../../i18n';
 import { modeColor, modeLabel } from '../../map/modes';

@@ -1,9 +1,20 @@
+/**
+ * The map store: one external, mutable state object shared by the persistent
+ * map and the screens, read through `useSyncExternalStore`.
+ *
+ * Screens call {@link mapActions} to describe what the map should show (home,
+ * route options, one trip) and to report panel insets and loading;
+ * `MapCanvas` renders it and writes interactions back. Camera re-fits are
+ * nonce-based, so a state update cannot re-fit the map twice.
+ */
 import type { DataSource, ItineraryDto } from '@biyahey/shared';
 import { useSyncExternalStore } from 'react';
 import type { TripDraft } from '../lib/trip';
 
+/** What the map is showing: nothing yet, a set of route options, or one trip. */
 export type MapMode = 'home' | 'options' | 'detail';
 
+/** One map pin: where to place it, its label, and which role it plays. */
 export interface MapEndpoint {
   lat: number;
   lon: number;
@@ -11,8 +22,10 @@ export interface MapEndpoint {
   kind: 'origin' | 'destination' | 'stop';
 }
 
+/** The framing a fit request asks for: every alternative, the selected one, or its active leg. */
 export type FitKind = 'all' | 'selected' | 'active-leg';
 
+/** Everything the map and the panel coordinate through one snapshot. */
 export interface MapState {
   mode: MapMode;
   itineraries: ItineraryDto[];
@@ -57,6 +70,10 @@ function refit(kind: FitKind): Partial<MapState> {
   return { fit: { kind, nonce: fitNonce } };
 }
 
+/**
+ * The endpoint pins for a draft: origin, then via stops in travel order, then
+ * destination — the order the markers read — even when some are missing.
+ */
 export function endpointsFromDraft(draft: TripDraft): MapEndpoint[] {
   const endpoints: MapEndpoint[] = [];
   if (draft.from !== null) {
@@ -81,6 +98,11 @@ export function endpointsFromDraft(draft: TripDraft): MapEndpoint[] {
   return endpoints;
 }
 
+/**
+ * Every allowed mutation of the map state: screens dispatch, the canvas renders.
+ * An action that does not apply to the current mode is a no-op and does not
+ * notify subscribers.
+ */
 export const mapActions = {
   /** Home: no route drawn, no pins. */
   reset(): void {
@@ -104,6 +126,7 @@ export const mapActions = {
     });
   },
 
+  /** Select one alternative in options mode; ignored in other modes. */
   selectItinerary(id: string): void {
     if (state.mode === 'options') {
       set({ selectedId: id, ...refit('selected') });
@@ -129,23 +152,28 @@ export const mapActions = {
     });
   },
 
+  /** Emphasise one leg in detail mode (`null` clears it); ignored in other modes. */
   focusLeg(index: number | null): void {
     if (state.mode !== 'detail') return;
     set({ activeLegIndex: index, ...refit(index === null ? 'selected' : 'active-leg') });
   },
 
+  /** Place (or clear) the rider's "you are here" dot. */
   setUserLocation(location: { lat: number; lon: number } | null): void {
     set({ userLocation: location });
   },
 
+  /** Replace the provenance rows carried with the current route. */
   setSources(sources: DataSource[]): void {
     set({ sources });
   },
 
+  /** Record whether a plan request the map is drawing is in flight. */
   setLoading(loading: boolean): void {
     set({ loading });
   },
 
+  /** Report the screen chrome's measured inset over the map; no-op when unchanged. */
   setInset(inset: Partial<MapState['inset']>): void {
     const next = { ...state.inset, ...inset };
     if (next.bottom === state.inset.bottom && next.left === state.inset.left) return;
@@ -158,10 +186,12 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Subscribe a component to the map state; any mutation re-renders it. */
 export function useMapState(): MapState {
   return useSyncExternalStore(subscribe, () => state, () => state);
 }
 
+/** The current snapshot outside React (event handlers and the canvas). */
 export function getMapState(): MapState {
   return state;
 }

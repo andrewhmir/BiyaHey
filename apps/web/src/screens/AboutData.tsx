@@ -1,3 +1,12 @@
+/**
+ * `/sources` — data provenance: every dataset's licence, coverage and last
+ * check, plus the current PUV fare-matrix status.
+ *
+ * Sources and fare status paint from the lib/api cache when available, then
+ * revalidate in the background; a failed revalidation keeps the cached copy,
+ * and only a cold visit with nothing cached shows the error state.
+ * Panel detent: `full`.
+ */
 import type { DataSource, FareStatusDto } from '@biyahey/shared';
 import { Database } from 'lucide-react';
 import { useEffect, useState } from 'react';

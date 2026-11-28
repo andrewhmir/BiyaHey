@@ -1,3 +1,7 @@
+/**
+ * Browser entry point: mount `<App />` into `#root` under StrictMode, then warm
+ * the two small BFF reads the About-data and Saved screens need.
+ */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';

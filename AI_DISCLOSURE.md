@@ -50,7 +50,7 @@ behaviour or data; a one-line typo fix does not need a disclosure essay.
 - **No unlicensed data.** If a reuse grant cannot be stated, the dataset does
   not enter the repository or the feed. See `data/provenance/`.
 - **No silent contract changes.** API/DTO changes need tests and a note in the
-  PR; Plan 2 consumes these types from `@biyahey/shared`.
+  PR; the PWA consumes these types from `@biyahey/shared`.
 - **Review is human-owned.** An AI reviewer may assist, but a human maintainer
   approves the merge and is accountable for it.
 

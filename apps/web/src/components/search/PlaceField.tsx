@@ -1,7 +1,12 @@
+/**
+ * One labelled place input in the directions form, with a leading icon, an
+ * optional clear control and room for trailing 48 dp actions.
+ */
 import { X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useCopy } from '../../i18n';
 
+/** Props for `PlaceField`: a labelled input with optional clear and trailing actions. */
 export interface PlaceFieldProps {
   id: string;
   label: string;

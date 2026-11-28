@@ -1,3 +1,12 @@
+/**
+ * `/saved` — saved and recent trips kept on this device, with an online/offline
+ * badge, inline rename, and delete with a six-second undo.
+ *
+ * Lists come from localStorage; the only network call revalidates the PUV fare
+ * matrix date for the staleness labels, and a failed or offline call never
+ * blanks the stored rows. Tabs implement the ARIA tab pattern. Panel detent:
+ * `full`.
+ */
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Footer } from '../components/Footer';

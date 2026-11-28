@@ -1,3 +1,10 @@
+/**
+ * App chrome: the navy utility bar (data link, GitHub, locale toggle) from `md`
+ * up, over a sticky white service bar with the logo and the primary nav.
+ *
+ * Below `md` the nav collapses to a saved-trips shortcut and the locale toggle;
+ * every navigation is a router link, so it stays client-side.
+ */
 import { Bookmark } from 'lucide-react';
 import { Link, NavLink } from 'react-router-dom';
 import { useCopy } from '../i18n';

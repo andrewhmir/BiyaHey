@@ -9,7 +9,7 @@ covered with an injected fake session.
 The brief's original assertion ``cmd[:3] == ["osmium", "extract", "--bbox"]``
 is deliberately *not* tested: pyosmium 4.0.2 ships no ``osmium`` executable and
 this machine has no ``osmium-tool`` binary, so ``osmium extract --bbox`` cannot
-run at all (see ``docs/runbooks/data-build.md`` and the task report). The test
+run at all (see ``docs/PIPELINES.md``). The test
 below asserts the interface that actually executes: ``extract_bbox``.
 """
 

@@ -1,3 +1,7 @@
+/**
+ * One row on the data-sources screen: a registry dataset rendered only from the
+ * API's own fields (name, publisher, licence, coverage, last check, method).
+ */
 import type { DataSource } from '@biyahey/shared';
 import { ExternalLink } from 'lucide-react';
 import { useCopy } from '../../i18n';

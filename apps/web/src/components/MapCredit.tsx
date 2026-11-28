@@ -1,3 +1,7 @@
+/**
+ * The required basemap attribution (OpenStreetMap, OpenFreeMap, OpenMapTiles),
+ * kept in the always-loaded shell so it paints before the lazy map chunk does.
+ */
 import { useCopy } from '../i18n';
 
 /** Required basemap attribution. Always painted, independent of the map chunk. */

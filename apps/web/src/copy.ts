@@ -2,15 +2,22 @@
  * All rider-facing copy, in Taglish (`tl`, the default voice) and English
  * (`en`). One dictionary, one `t()`; screens never hardcode a sentence.
  *
+ * Keys are dotted `screen.thing` names grouped by screen. `{placeholder}`
+ * tokens are filled from `StringVars`. `TL` is the source of truth (its keys
+ * define `StringKey`) and `EN` is typed against it, so a missing English key is
+ * a `tsc` error; a runtime miss falls back to `tl`, then to the key itself.
+ *
  * Values follow a plain-language style: short, concrete,
  * lowercase Filipino loanwords kept where riders actually use them.
  */
 
+/** The two supported voices: Taglish (default) and English. */
 export type Locale = 'tl' | 'en';
 
+/** Placeholder values interpolated into `{name}` tokens in a string. */
 export type StringVars = Readonly<Record<string, string | number>>;
 
-/** A translate function bound to one locale (`useT()` returns this shape). */
+/** A translate function bound to one locale; `useCopy()` returns this shape. */
 export type Translate = (key: string, vars?: StringVars) => string;
 
 const TL = {
@@ -505,6 +512,7 @@ const TL = {
     'Hindi na available ang plan na ito sa device. Bumalik sa search at mag-plano ulit.',
 } as const;
 
+/** Every copy key, derived from the Taglish dictionary so `EN` cannot drift. */
 type StringKey = keyof typeof TL;
 
 /**
@@ -973,14 +981,15 @@ const EN: Record<StringKey, string> = {
 };
 
 /**
- * Every locale's strings. `tl` is the default (R44); `en` is complete.
- * The plan's interface requires this exact shape.
+ * Every locale's strings. `tl` is the default and `en` is complete; both expose
+ * the same key set, which is what `StringKey` guarantees at compile time.
  */
 export const STRINGS: Record<Locale, Record<string, string>> = { tl: TL, en: EN };
 
 /** Default UI locale: the Taglish voice. */
 export const DEFAULT_LOCALE: Locale = 'tl';
 
+/** Narrow an untrusted value (e.g. a stored setting) to a supported locale. */
 export function isLocale(value: unknown): value is Locale {
   return value === 'tl' || value === 'en';
 }

@@ -32,7 +32,7 @@ licensed **CC BY-SA 2.0**:
 
 Any GTFS feed derived from that file must state this attribution. The publish
 stage writes it into the feed's `LICENSE-DATA.txt` alongside the ODbL notice, and
-the licence gate enforces both (rulings R22/R32). The inventory remains a
+the licence gate enforces both. The inventory remains a
 separate attributed data file in the repository.
 
 ## Community route submissions — CC0 1.0
@@ -62,12 +62,13 @@ and last-checked date. They are not relicensed by BiyaHey!.
 
 The LRT-2 fare band is **provisional** (`needs_verification: true`) because no
 authoritative per-station table has been transcribed; it is never presented as
-official (ruling R47).
+official.
 
 ## Documentation — CC BY 4.0
 
-`docs/`, `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` and
-`AI_DISCLOSURE.md` are documentation and are offered under
+`docs/`, `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`,
+`AI_DISCLOSURE.md`, `SECURITY.md` and `CHANGELOG.md` are documentation and are
+offered under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Never shipped

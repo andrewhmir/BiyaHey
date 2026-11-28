@@ -10,12 +10,15 @@ import type { LegDto } from '@biyahey/shared';
  * copy and the clipboard/download plumbing.
  */
 
+/** What the rider is sending: a brand-new route, or a fix to an existing one. */
 export type CommunityKind = 'route-add' | 'route-correction';
+/** The two vehicle modes a community submission may describe. */
 export type CommunityMode = 'jeepney' | 'uv-express';
 
 /** Machine-readable draft error; the screen maps codes to localized copy. */
 export type DraftErrorCode = 'required' | 'format' | 'range' | 'licence' | 'unchanged';
 
+/** One validation failure: which form field, and which error code to localise. */
 export interface CommunityDraftError {
   field: string;
   code: DraftErrorCode;
@@ -100,6 +103,14 @@ function validateNumber(
   if (!valid) errors.push({ field, code: 'range' });
 }
 
+/**
+ * Check a draft against the rules a maintainer would apply.
+ *
+ * Pure, so the screen can run it on every keystroke and use it to gate the
+ * download/issue actions. It returns every failure rather than the first, so
+ * the form can mark all bad fields at once. For a correction, blank optional
+ * fields mean "leave unchanged", which is why at least one field must change.
+ */
 export function validateCommunityDraft(draft: CommunityDraft): CommunityDraftError[] {
   const errors: CommunityDraftError[] = [];
   if (blank(draft.contributor)) errors.push({ field: 'contributor', code: 'required' });

@@ -1,3 +1,7 @@
+/**
+ * Debounced, cancellable place typeahead for the directions form, with an
+ * explicit `partial` flag when the API could not answer completely.
+ */
 import type { SearchGroup, SearchResponse } from '@biyahey/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, searchPlaces, type NearPoint } from '../../lib/api';
@@ -7,6 +11,7 @@ export const SEARCH_DEBOUNCE_MS = 250;
 /** Below this many characters the screen stays on recents. */
 export const MIN_SEARCH_LENGTH = 2;
 
+/** The shared all-empty result set, used whenever no settled success exists. */
 export const EMPTY_GROUPS: SearchGroup = {
   stops: [],
   landmarks: [],
@@ -14,8 +19,10 @@ export const EMPTY_GROUPS: SearchGroup = {
   saved: [],
 };
 
+/** The typeahead's four states; only `success` carries usable groups. */
 export type TypeaheadStatus = 'idle' | 'loading' | 'success' | 'error';
 
+/** What the search form renders: the settled result for the current query, plus retry. */
 export interface TypeaheadOutcome {
   status: TypeaheadStatus;
   /** The trimmed query the current status belongs to. */
@@ -36,13 +43,17 @@ interface Settled {
   error: ApiError | null;
 }
 
+/** Total rows across the four groups, for the results status line. */
 export function countGroups(groups: SearchGroup): number {
   return (
     groups.stops.length + groups.landmarks.length + groups.routes.length + groups.saved.length
   );
 }
 
-/** A stop picker only offers served stops: `via` needs a stop id, not a landmark. */
+/**
+ * A stop picker only offers served stops: a via point needs a stop id, not a
+ * landmark, so routes and landmarks are dropped.
+ */
 export function onlyStops(groups: SearchGroup): SearchGroup {
   return {
     stops: groups.stops.filter((result) => result.type === 'stop'),

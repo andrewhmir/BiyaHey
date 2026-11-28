@@ -1,3 +1,7 @@
+/**
+ * Pure itinerary helpers shared by the trip and live screens: map pins, the plan
+ * URL a trip came from, per-leg instructions and rider-facing endpoint names.
+ */
 import type { ItineraryDto, LegDto } from '@biyahey/shared';
 import type { Translate } from '../../copy';
 import { distanceLabel, formatClockTime } from '../../lib/format';

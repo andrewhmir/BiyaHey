@@ -4,6 +4,12 @@
 routing, geocoding and timetable API. This directory packages it for the
 `routing` service in the repository-root `docker-compose.yml`.
 
+The system picture is in [`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md),
+the BFF contract that calls this service is in
+[`docs/API.md`](../../docs/API.md), the data files it consumes are documented in
+[`docs/DATA.md`](../../docs/DATA.md) and the build that produces them in
+[`docs/PIPELINES.md`](../../docs/PIPELINES.md).
+
 The service serves `http://localhost:8080` and exposes (verified against the
 v2.11.4 OpenAPI spec and the running container):
 
@@ -21,11 +27,13 @@ The container mounts `./data/build` **read-only** at `/data` and expects:
 - `/data/gtfs/gtfs.zip` — merged feed from the publish stage
 
 Build them with the data pipeline first (see
-[`docs/DEVELOPMENT.md`](../../docs/DEVELOPMENT.md)); `data/build/` is gitignored.
+[`docs/PIPELINES.md`](../../docs/PIPELINES.md) and
+[`docs/DEVELOPMENT.md`](../../docs/DEVELOPMENT.md)); `data/build/` is
+gitignored.
 
 ## Build and run
 
-```powershell
+```bash
 docker compose build routing
 docker compose up -d --wait routing   # --wait blocks until the healthcheck passes
 docker compose logs -f routing
@@ -39,8 +47,8 @@ changed:
 
 - unchanged graph → `running tasks: []`, about 1.5 s, then the server starts;
 - fresh or interrupted graph → the missing tasks run (about 20 s for the NCR
-  inputs on the Task 9 verification machine; the compose healthcheck allows a
-  600 s `start_period` for slower machines);
+  inputs on a development machine; the compose healthcheck allows 1800 s of
+  start-up before it reports unhealthy);
 - rebuilt inputs → only the affected tasks re-run.
 
 The entrypoint deliberately does **not** use the presence of
@@ -62,9 +70,9 @@ start, so a missing `data/build` fails fast instead of serving a stale graph.
 
 To verify:
 
-```powershell
+```bash
 docker compose ps                      # routing … (healthy)
-curl.exe -fsS "http://localhost:8080/api/v1/geocode?text=Cubao"
+curl -fsS "http://localhost:8080/api/v1/geocode?text=Cubao"
 ```
 
 Expected smoke output:
@@ -91,9 +99,9 @@ and then edited for this deployment only:
 
 - added `server.port: 8080` (`server.port` is documented in MOTIS
   `docs/setup.md`; the default is 8080, pinned here explicitly);
-- removed the generated `tiles:` block — this service is routing-only and map
-  tiles are not part of the MVP. Keeping it would add a long, memory-hungry tile
-  import; `osm:` also serves street routing and geocoding without it.
+- removed the generated `tiles:` block — this service is routing-only and the
+  PWA gets its basemap elsewhere; keeping it would add a long, memory-hungry
+  tile import. `osm:` still serves street routing and geocoding without it.
 
 ## Pinned release and checksum
 

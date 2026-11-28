@@ -1,3 +1,7 @@
+/**
+ * Site footer: project identity, data and licence attribution, and the links to
+ * the data-sources page, the contribute page and the GitHub repository.
+ */
 import { Link } from 'react-router-dom';
 import { useCopy } from '../i18n';
 

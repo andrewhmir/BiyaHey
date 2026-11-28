@@ -1,3 +1,8 @@
+/**
+ * The itemised fare section on `/trip/:id`: the API's fare lines, effectivity
+ * date, confidence and partial-fare labels, and links to the registry rows that
+ * priced the quote.
+ */
 import type { DataSource, FareQuote } from '@biyahey/shared';
 import { ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -16,6 +21,7 @@ export function fareSourceRows(
   return sources.filter((source) => source.used_for.some((use) => /fare/i.test(use)));
 }
 
+/** Props for `FareBreakdown`: the quote, its pricing sources and an incompleteness flag. */
 export interface FareBreakdownProps {
   fare: FareQuote;
   /** Registry rows the itinerary used, already intersected by the caller. */

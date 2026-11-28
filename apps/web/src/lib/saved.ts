@@ -1,3 +1,13 @@
+/**
+ * Saved trips and recent trips, persisted in `localStorage`.
+ *
+ * Both lists hold device-local snapshots of a planned itinerary plus the
+ * provenance rows it was built from, so `/saved` and `/trip/:id` can render
+ * with no signal. Nothing here throws: blocked or full storage degrades to an
+ * empty list and `false` from the mutators. The keys are versioned
+ * (`biyahey.v3:`) — changing the stored shape means bumping them so old rows
+ * cannot be misread.
+ */
 import type { DataSource, ItineraryDto } from '@biyahey/shared';
 import { datasetVersion } from './format';
 
@@ -80,18 +90,26 @@ function writeList(key: string, rows: SavedTrip[]): boolean {
   }
 }
 
+/** Every device-saved snapshot, newest first; rows that no longer validate are dropped. */
 export function listSaved(): SavedTrip[] {
   return readList(SAVED_KEY);
 }
 
+/** The saved snapshot for this itinerary id, if the rider saved it. */
 export function findSaved(id: string): SavedTrip | undefined {
   return listSaved().find((row) => row.itinerary.id === id);
 }
 
+/** True when the itinerary id is saved (drives the save/unsave toggle). */
 export function isSaved(id: string): boolean {
   return findSaved(id) !== undefined;
 }
 
+/**
+ * Save one itinerary with its provenance snapshot, moving any existing row for
+ * the same id to the top. Returns `false` when storage refused the write, so
+ * the screen can say the trip was not saved.
+ */
 export function saveTrip(
   itinerary: ItineraryDto,
   sources: DataSource[],
@@ -108,6 +126,7 @@ export function saveTrip(
   return writeList(SAVED_KEY, [row, ...rows].slice(0, SAVED_LIMIT));
 }
 
+/** Remove one saved snapshot; `false` when storage refused the write. */
 export function deleteSaved(id: string): boolean {
   return writeList(
     SAVED_KEY,
@@ -115,6 +134,10 @@ export function deleteSaved(id: string): boolean {
   );
 }
 
+/**
+ * Set the rider's own label on a saved trip; an empty label clears it so the
+ * row falls back to its derived title.
+ */
 export function renameSaved(id: string, nickname: string): boolean {
   const trimmed = nickname.trim();
   const rows = listSaved().map((row) =>
@@ -127,6 +150,7 @@ export function renameSaved(id: string, nickname: string): boolean {
   return writeList(SAVED_KEY, rows);
 }
 
+/** Trips opened in the last 30 days, newest first; older and malformed rows are skipped. */
 export function listRecents(): SavedTrip[] {
   const cutoff = Date.now() - RECENT_MAX_AGE_DAYS * MS_PER_DAY;
   return readList(RECENT_KEY).filter((row) => {

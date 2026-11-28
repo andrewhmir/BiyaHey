@@ -26,14 +26,14 @@ services:
       timeout: 5s
       retries: 10
       # First start imports the graph before the server listens: minutes for the
-      # NCR clip, ~17 min measured for the national PH graph (recon §4), so the
-      # start period must cover the national import or `--wait` reports failure
+      # NCR clip, ~17 min measured for the national PH graph, so the start
+      # period must cover the national import or `--wait` reports failure
       # while the import is still running.
       start_period: 1800s
     restart: unless-stopped
 
   api:
-    # The BFF (Plan 1). Build context is the repository root because the image
+    # The BFF. Build context is the repository root because the image
     # also needs the `@biyahey/shared` workspace sources.
     build:
       context: .
@@ -47,7 +47,7 @@ services:
       BIYAHEY_DATA_DIR: /data
       MOTIS_URL: http://routing:8080
       PORT: "8787"
-      # Spec §7: the PWA (Vite dev server) is the only browser origin allowed by
+      # The PWA (Vite dev server) is the only browser origin allowed by
       # default. A deployment overrides this with its real web origin.
       CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
     volumes:

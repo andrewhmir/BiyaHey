@@ -1,0 +1,19 @@
+# Issue template chooser configuration.
+#
+# Keep blank issues available for anything that does not fit a template, but
+# route the common cases to the right place — especially security reports,
+# which must never become public issues.
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://github.com/andrewhmir/BiyaHey/blob/main/docs/README.md
+    about: Every guide, grouped by role — start here if you are new.
+  - name: Contribute route data
+    url: https://github.com/andrewhmir/BiyaHey/blob/main/docs/CONTRIBUTING-DATA.md
+    about: How to add or correct routes, fares, landmarks and provenance.
+  - name: Report a security vulnerability
+    url: https://github.com/andrewhmir/BiyaHey/security/advisories/new
+    about: Use GitHub private vulnerability reporting — do not open a public issue.
+  - name: Code of Conduct concern
+    url: https://github.com/andrewhmir/BiyaHey/blob/main/CODE_OF_CONDUCT.md
+    about: How to raise a conduct issue with the maintainers.

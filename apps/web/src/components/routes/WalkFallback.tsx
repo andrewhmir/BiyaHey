@@ -1,3 +1,7 @@
+/**
+ * The walk-only fallback the API returns when no transit route can be routed:
+ * its badge, its honest notice, and the over-long-distance warning.
+ */
 import type { ItineraryDto } from '@biyahey/shared';
 import { Footprints, TriangleAlert } from 'lucide-react';
 import { useCopy } from '../../i18n';
@@ -9,10 +13,12 @@ import { distanceLabel } from '../../lib/format';
  */
 export const WALK_NOT_REALISTIC_KM = 25;
 
+/** True when the API returned a walk-only estimate instead of a routed trip. */
 export function isWalkFallback(itinerary: ItineraryDto): boolean {
   return itinerary.fallback === 'walk';
 }
 
+/** True when a walk estimate is so long it cannot be a realistic alternative. */
 export function isOverlongWalk(itinerary: ItineraryDto): boolean {
   return itinerary.walkDistanceM > WALK_NOT_REALISTIC_KM * 1000;
 }

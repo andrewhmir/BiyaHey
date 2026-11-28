@@ -1,3 +1,7 @@
+/**
+ * Scroll reset for screens inside the panel's shared scroll container, keyed so a
+ * `:id` change re-runs it.
+ */
 import { useEffect, useRef, type RefObject } from 'react';
 
 /**

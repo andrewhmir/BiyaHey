@@ -1,10 +1,21 @@
+/**
+ * The trip draft and its URL round-trip.
+ *
+ * The query string is the trip's state on `/search`, `/plan` and `/trip/:id`:
+ * `from`/`dest` are `lat,lon` pairs, `fromName`/`name` are display labels, and
+ * `via` is a JSON array of stops capped at {@link MAX_TRIP_STOPS}. Parsing is
+ * total — malformed parts are dropped, never thrown — so an edited or stale URL
+ * still renders a usable form, and the `build*` helpers mirror it exactly.
+ */
 import type { PlanPlaceInput, PlanRequest, PlanStopInput } from '@biyahey/shared';
 
 /** MOTIS accepts at most two `via` stops. */
 export const MAX_TRIP_STOPS = 2;
 
+/** A place the rider picked, in the minimal coordinate form the plan API takes. */
 export type TripPoint = PlanPlaceInput;
 
+/** A via stop plus the served stop id MOTIS needs to route through it. */
 export interface TripStop extends TripPoint {
   /** Served stop id (`SearchResultDto.id` of a `type: 'stop'` result). */
   stopId: string;
@@ -20,11 +31,17 @@ export interface TripDraft {
   stops: TripStop[];
 }
 
+/**
+ * A draft parsed from the URL. `hasFrom`/`hasDest` record whether the key was
+ * present at all, which lets a screen tell a missing endpoint ("choose one")
+ * from one that failed to parse ("the link's origin is invalid").
+ */
 export interface ParsedTripParams extends TripDraft {
   hasFrom: boolean;
   hasDest: boolean;
 }
 
+/** The subset of `URLSearchParams` the parser needs; structural, so any URL-like params object is accepted. */
 export interface TripParamsLike {
   get(name: string): string | null;
   has(name: string): boolean;
@@ -57,6 +74,7 @@ export function parseCoordinatePair(value: string | null | undefined): TripPoint
   return { lat, lon };
 }
 
+/** Inverse of {@link parseCoordinatePair}: the exact `lat,lon` URL spelling. */
 export function formatCoordinatePair(point: TripPoint): string {
   return `${point.lat},${point.lon}`;
 }
@@ -143,11 +161,13 @@ export function buildTripQuery(draft: TripDraft): string {
   return parts.join('&');
 }
 
+/** `/plan` plus the draft's query string, or bare `/plan` for an empty draft. */
 export function buildPlanPath(draft: TripDraft): string {
   const query = buildTripQuery(draft);
   return query.length === 0 ? '/plan' : `/plan?${query}`;
 }
 
+/** `/search` plus the draft's query string, used to send the rider back to the form pre-filled. */
 export function buildSearchPath(draft: TripDraft): string {
   const query = buildTripQuery(draft);
   return query.length === 0 ? '/search' : `/search?${query}`;

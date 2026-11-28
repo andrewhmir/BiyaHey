@@ -1,13 +1,19 @@
+/**
+ * Pure local re-ranking of one plan response for the four filter chips, plus the
+ * single badge that marks the lead option of the active ranking.
+ */
 import type { ItineraryDto } from '@biyahey/shared';
 
 /** The four local re-ranks the filter chips expose; none of them refetches. */
 export type RouteFilter = 'recommended' | 'cheapest' | 'fewest-transfers' | 'less-walking';
 
+/** One chip: a filter value and the copy key for its label. */
 export interface FilterOption {
   value: RouteFilter;
   labelKey: string;
 }
 
+/** The chips in display order: recommended first, then the three single-metric ranks. */
 export const FILTER_OPTIONS: readonly FilterOption[] = [
   { value: 'recommended', labelKey: 'routes.filterRecommended' },
   { value: 'cheapest', labelKey: 'routes.filterCheapest' },

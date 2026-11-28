@@ -1,10 +1,10 @@
 # Provenance and licensing notes
 
-Spec §8.1 ("the where-it-comes-from requirement") in prose. The machine-readable
-source register is [`sources.yaml`](sources.yaml); this file records the decisions
-the register cannot express: what is **never shipped**, how the generated GTFS
+The where-it-comes-from requirement, in prose. The machine-readable source
+register is [`sources.yaml`](sources.yaml); this file records the decisions the
+register cannot express: what is **never shipped**, how the generated GTFS
 derives from its sources, and what a reviewer must check before adding a dataset.
-It is owned by Task 8 because the licence gate is what enforces it (ruling R22).
+The licence gate is what enforces it.
 
 Last reviewed: 2026-11-27 (community route layer added).
 
@@ -74,8 +74,8 @@ repeats it in `attributions`, and the build report lists each curated route's
 licence gate fails a build whose published feed loses either the ODbL notice or
 this CC BY-SA attribution (see "What each publish records" below).
 
-The mixing of CC BY-SA inventory with ODbL OSM data in one feed is a known risk
-(spec §15). The mitigation is migration: as route relations for these corridors
+The mixing of CC BY-SA inventory with ODbL OSM data in one feed is a known risk.
+The mitigation is migration: as route relations for these corridors
 are surveyed into OSM, the curated placeholder is replaced and the wiki-derived
 rows shrink. The CC BY-SA file remains the record of what was transcribed while
 any of it is still in use.
@@ -107,7 +107,7 @@ are reviewed against the published matrix.
 
 `ltfrb-fares`, `rail-fares` and `mmda-ferry` are transcribed from government
 publications. They are registered as `NOASSERTION`: no redistribution grant is
-claimed, and the UI must show the effectivity date and publisher (spec §8.3).
+claimed, and the UI must show the effectivity date and publisher.
 They contribute fare amounts and attribution strings, not geometry.
 
 ## What each publish records

@@ -1,3 +1,10 @@
+/**
+ * The app shell: header, one persistent map canvas and the screen panel.
+ *
+ * The map is lazily imported (MapLibre is the heavy dependency) and sits beside
+ * the panel on desktop or behind it on phones; the map credit paints outside
+ * the lazy chunk. Screens render into `Panel` through the router's `<Outlet />`.
+ */
 import { lazy, Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
 import { useCopy } from '../i18n';

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "BiyaHey! curated jeepney / UV Express route inventory",
-  "description": "Shape of data/routes/jeepney-inventory.yaml (spec 8.1, Task 7). Every field the source does not publish is null, never guessed; provenance and licence are stated in the file header. Validated by `npm run validate:data` and by pipeline.inventory.load_inventory.",
+  "description": "Shape of data/routes/jeepney-inventory.yaml. Every field the source does not publish is null, never guessed; provenance and licence are stated in the file header. Validated by `npm run validate:data` and by pipeline.inventory.load_inventory.",
   "type": "object",
   "additionalProperties": false,
   "required": ["routes"],

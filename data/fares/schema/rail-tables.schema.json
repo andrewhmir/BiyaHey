@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "BiyaHey! rail fare tables",
-  "description": "Shape of data/fares/rail-tables.yaml (spec §8.3, ruling R4). LRT-1 is a formula; MRT-3/LRT-2 are discounted distance bands.",
+  "description": "Shape of data/fares/rail-tables.yaml. LRT-1 is a formula; MRT-3/LRT-2 are discounted distance bands.",
   "type": "object",
   "additionalProperties": false,
   "required": ["source_id", "source_url", "currency", "lines"],

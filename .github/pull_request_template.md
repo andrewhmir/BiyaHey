@@ -14,7 +14,8 @@
 
 <!-- Real commands and results. Paste the relevant tail of the output. -->
 
-- [ ] `npm run ci` passes (lint, typecheck, offline tests, data schemas, fare staleness)
+- [ ] `npm run ci` passes (lint, typecheck, offline tests, data schemas, fare staleness, docs)
+- [ ] Documentation updated when behaviour, data or contracts changed (and `docs/README.md` updated for a new page)
 - [ ] Pipeline tests pass when `pipelines/` changed (`python -m pytest -q` in `pipelines/`)
 - [ ] Live checks run when the API/router changed (describe the request and response you checked)
 - [ ] No generated data committed (`data/build/`, `data/snapshots/`, `*.osm.pbf`)

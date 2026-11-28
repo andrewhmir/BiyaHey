@@ -1,3 +1,12 @@
+/**
+ * Browser client for the Fastify BFF: place search, trip planning and the two
+ * small cached GETs (`/sources`, `/fares/status`).
+ *
+ * All traffic funnels through one timeout/abort wrapper that rejects with an
+ * {@link ApiError}; those two GETs are additionally stale-while-revalidate
+ * (a per-tab memory + sessionStorage snapshot paints first, one deduped network
+ * read revalidates it). Browser-only: it reads `window` and `sessionStorage`.
+ */
 import type {
   DataSource,
   FareStatusDto,
@@ -30,8 +39,15 @@ const SESSION_TTL_MS = 10 * 60_000;
 /** Session-storage keys are namespaced and versioned so a shape change cannot lie. */
 const SESSION_PREFIX = 'biyahey.v1:swr:';
 
+/** Failure kinds the screens branch on: no reply, timeout, caller abort, non-2xx. */
 export type ApiErrorCode = 'network' | 'timeout' | 'aborted' | 'http';
 
+/**
+ * A rejected BFF call, carrying the {@link ApiErrorCode} the UI branches on.
+ *
+ * `status` is set only for `http`; `aborted` is the caller's own signal firing
+ * and is not a failure worth showing the rider.
+ */
 export class ApiError extends Error {
   readonly code: ApiErrorCode;
   readonly status: number | undefined;
@@ -210,6 +226,7 @@ function revalidate<T>(
   return fetchShared(key, path, signal);
 }
 
+/** A coordinate passed as the search's `near` bias. */
 export interface NearPoint {
   lat: number;
   lon: number;

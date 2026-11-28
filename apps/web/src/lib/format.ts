@@ -1,3 +1,11 @@
+/**
+ * Rider-facing formatters shared by the screens: fares, distances, durations,
+ * transfers, Philippine-time clock/date labels and the dataset freshness stamp.
+ *
+ * The rendered strings are read verbatim by riders, so the unit suffixes and
+ * the `en-PH` / `Asia/Manila` formatting are part of the contract. Every helper
+ * is a pure function of its arguments, safe to call during render.
+ */
 import type { DataSource } from '@biyahey/shared';
 import type { Translate } from '../copy';
 

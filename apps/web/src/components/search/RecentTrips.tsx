@@ -1,3 +1,7 @@
+/**
+ * The three most recent device-local trips, shown under the idle search field as
+ * one-tap destinations.
+ */
 import { History } from 'lucide-react';
 import { useState } from 'react';
 import { useCopy } from '../../i18n';

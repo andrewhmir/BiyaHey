@@ -1,3 +1,7 @@
+/**
+ * A one-chip-per-leg mode ribbon reused on the trip, live and saved screens; the
+ * caller supplies the ribbon's accessible label.
+ */
 import type { LegDto } from '@biyahey/shared';
 import { useCopy } from '../../i18n';
 import { modeColor, modeLabel } from '../../map/modes';

@@ -1,3 +1,11 @@
+/**
+ * The step-by-step leg timeline on `/trip/:id`: each leg as an instruction with
+ * its times, distance, boarding/alighting points, signage and a collapsible stop
+ * list.
+ *
+ * The focused row follows the map's `activeLegIndex` and is scrolled into view
+ * only when that selection changes.
+ */
 import type { LegDto } from '@biyahey/shared';
 import {
   Bus,
@@ -204,6 +212,7 @@ function LegRow({
   );
 }
 
+/** Props for `LegTimeline`: the legs, the map-focused index and a focus callback. */
 export interface LegTimelineProps {
   legs: readonly LegDto[];
   /** The leg emphasised on the map (null = whole route). */

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "BiyaHey! data provenance registry",
-  "description": "Shape of data/provenance/sources.yaml (spec §8.1). Rows are either external datasets/services (the default, `kind: dataset`) or values BiyaHey! computes itself (`kind: derived`). The derived branch was added additively in Task 5 (PH-wide coverage) for the `walk-estimate` row: a computed estimate has no dataset URL and must not invent one, so it omits `licence_url` and must use SPDX's explicit `NOASSERTION` marker.",
+  "description": "Shape of data/provenance/sources.yaml. Rows are either external datasets/services (the default, `kind: dataset`) or values BiyaHey! computes itself (`kind: derived`). The derived branch covers the `walk-estimate` row: a computed estimate has no dataset URL and must not invent one, so it omits `licence_url` and must use SPDX's explicit `NOASSERTION` marker.",
   "type": "object",
   "additionalProperties": false,
   "required": ["sources"],

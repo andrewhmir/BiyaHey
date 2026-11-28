@@ -1,3 +1,7 @@
+/**
+ * The typeahead results, grouped in a fixed order (stops, landmarks, routes,
+ * saved) with keyboard-reachable rows; empty groups render nothing.
+ */
 import type { SearchGroup, SearchResultDto } from '@biyahey/shared';
 import { Landmark, MapPin } from 'lucide-react';
 import { useId } from 'react';

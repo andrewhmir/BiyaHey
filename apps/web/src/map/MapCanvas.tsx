@@ -1,3 +1,13 @@
+/**
+ * The one persistent MapLibre canvas: draws the planned routes and pins, owns
+ * the camera, and forwards map interactions to the shared map store.
+ *
+ * Mounted once by the app shell behind a lazy import (`Layout`), it renders the
+ * store's itineraries and endpoints as GeoJSON layers, re-fits only when the
+ * store bumps its fit nonce, and paints each leg by mode. It also owns the
+ * "locate me" button. The basemap style is self-hosted; the worker URL must be
+ * set before any map is constructed (below).
+ */
 import { decodePolyline, type ItineraryDto } from '@biyahey/shared';
 import {
   LngLatBounds,
@@ -265,6 +275,11 @@ function updateMap(map: MapLibreMap, state: MapState, lastFit: { current: number
   });
 }
 
+/**
+ * Draw the current map state and wire the canvas's click, hover and locate
+ * interactions. Mounted once at the shell level; state flows through
+ * {@link mapActions}, not props.
+ */
 export function MapCanvas() {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);

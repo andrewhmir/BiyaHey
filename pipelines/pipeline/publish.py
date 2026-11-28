@@ -674,10 +674,10 @@ def run_stage_publish(
                     "sha256": feed_sha256,
                 },
                 "method": (
-                    "axis-aligned approximate region boxes (recon doc section 3); "
-                    "a stop is assigned by its coordinates and a route/trip is "
-                    "counted once per region its served stops touch, so per-region "
-                    "route and trip sums can exceed the feed totals"
+                    "axis-aligned approximate region boxes (documented in "
+                    "docs/PIPELINES.md); a stop is assigned by its coordinates and "
+                    "a route/trip is counted once per region its served stops touch, "
+                    "so per-region route and trip sums can exceed the feed totals"
                 ),
                 "regional": regional_counts(feed),
                 "curated": coverage,

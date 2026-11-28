@@ -1,3 +1,7 @@
+/**
+ * The local re-rank chips above the route option list; a chip only reorders the
+ * plan already on screen and never triggers a fetch.
+ */
 import { useCopy } from '../../i18n';
 import { FILTER_OPTIONS, type RouteFilter } from './rankItineraries';
 

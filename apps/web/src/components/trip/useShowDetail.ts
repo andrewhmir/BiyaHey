@@ -1,3 +1,10 @@
+/**
+ * Draw the resolved trip on the persistent map once the panel has settled.
+ *
+ * The sheet animates its height, and the map's fit padding follows the panel's
+ * measured inset, so this waits for that inset (up to a timeout) before the
+ * first `showDetail` for a trip.
+ */
 import { useEffect, useRef } from 'react';
 import { mapActions, useMapState } from '../../map/store';
 import { mapEndpoints } from './itinerary';

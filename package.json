@@ -27,7 +27,8 @@
     "data:build": "node scripts/data-build.mjs",
     "validate:data": "node scripts/validate-data.mjs",
     "check:fares": "node scripts/check-fares.mjs",
-    "ci": "npm run lint && npm run typecheck && npm test && npm run validate:data && npm run check:fares"
+    "check:docs": "node scripts/check-docs.mjs",
+    "ci": "npm run lint && npm run typecheck && npm test && npm run validate:data && npm run check:fares && npm run check:docs"
   },
   "devDependencies": {
     "ajv": "^8.20.0",

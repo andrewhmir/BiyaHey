@@ -1,3 +1,12 @@
+/**
+ * Travel-mode presentation shared by the map, the mode ribbon and the leg
+ * timeline: one colour and one localized label per mode, plus the MapLibre
+ * expression that paints a leg by its mode.
+ *
+ * The palette is the single source of truth — a mode added here is picked up
+ * everywhere. Unknown mode ids fall back to a neutral grey and their raw id
+ * rather than throwing, so a new API mode still renders.
+ */
 import type { Translate } from '../copy';
 
 /** One colour per travel mode. The map, the ribbon and the timeline share it. */
@@ -14,8 +23,10 @@ export const MODE_COLORS = {
   tricycle: '#d97706',
 } as const;
 
+/** Every mode key the app paints; the union is derived from the palette. */
 export type ModeKey = keyof typeof MODE_COLORS;
 
+/** The palette colour for a mode id from the API; neutral grey when unknown. */
 export function modeColor(mode: string): string {
   return MODE_COLORS[mode as ModeKey] ?? '#495057';
 }
@@ -33,6 +44,7 @@ const MODE_LABEL_KEYS: Record<string, string> = {
   tricycle: 'mode.tricycle',
 };
 
+/** Localized `mode.*` copy for a mode id, falling back to the raw id. */
 export function modeLabel(mode: string, t: Translate): string {
   const key = MODE_LABEL_KEYS[mode];
   return key === undefined ? mode : t(key);

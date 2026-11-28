@@ -1,3 +1,12 @@
+/**
+ * `/trip/:id` — the selected itinerary in detail: hero summary, mode ribbon,
+ * leg timeline and fare breakdown, plus the save/unsave control.
+ *
+ * The trip resolves from the in-memory plan cache first, then device storage
+ * (saved or recent); this screen makes no network request of its own.
+ * Emphasising a leg writes `activeLegIndex` to the map store; "Start" opens the
+ * walkthrough at `/trip/:id/live`. Panel detent: `half`.
+ */
 import { ArrowLeft, Bookmark, BookmarkCheck, Play } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';

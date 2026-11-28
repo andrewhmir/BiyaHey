@@ -6,6 +6,17 @@ reviewable changes, real data with visible provenance, and explicit disclosure
 of AI-assisted work. By participating you agree to the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
+## Ways to contribute
+
+| What | Start with |
+|---|---|
+| Code, tests, tooling or docs | This page, then [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and [docs/TESTING.md](docs/TESTING.md) |
+| A jeepney/UV route that is missing or wrong | The `/contribute` screen and [docs/CONTRIBUTING-DATA.md](docs/CONTRIBUTING-DATA.md); route details in [docs/COMMUNITY-ROUTES.md](docs/COMMUNITY-ROUTES.md) |
+| Fares, landmarks, aliases, provenance | [docs/CONTRIBUTING-DATA.md](docs/CONTRIBUTING-DATA.md) |
+| A security vulnerability | [SECURITY.md](SECURITY.md) — never a public issue |
+
+The complete documentation map is [docs/README.md](docs/README.md).
+
 ## Setup
 
 ```bash
@@ -16,7 +27,9 @@ npm run dev --workspace @biyahey/web   # http://localhost:5173
 ```
 
 The full local guide (Python pipeline setup, ports, env vars, data build) is
-[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The docs map — architecture, API,
+data, pipeline, web app and testing guides — is
+[docs/README.md](docs/README.md).
 
 ## Commands
 
@@ -28,7 +41,8 @@ The full local guide (Python pipeline setup, ports, env vars, data build) is
 | `npm run test:integration` | live suites against the running BFF/router |
 | `npm run validate:data` | JSON-Schema validation of every `data/**` file |
 | `npm run check:fares` | fails when the fare matrix is more than 183 days old |
-| `npm run ci` | the five checks above in CI order |
+| `npm run check:docs` | docs gate: links, anchors, docs index, reader-facing references |
+| `npm run ci` | all of the above in CI order |
 | `npm run build` | production PWA build in `apps/web/dist` |
 
 Browser flows live in `apps/web/e2e/` (Playwright, run from the web workspace
@@ -51,6 +65,11 @@ against the live stack). Unit tests are offline: no network calls in `npm test`.
   elements; every icon button has an `aria-label`; visible focus states; colour
   is never the only signal; 48 dp targets for entry-point controls; honour
   `prefers-reduced-motion`; check 200 % text zoom at 320 px.
+- **Documentation**: user-facing docs live in `docs/` and are indexed in
+  [docs/README.md](docs/README.md); component guides live beside their workspace
+  (`apps/web/README.md`, `services/api/README.md`, `pipelines/README.md`, …). Use
+  relative links, add a new `docs/` page to the index, and run
+  `npm run check:docs` before opening a PR.
 - **Data**: register every dataset in `data/provenance/sources.yaml` with
   licence, URL, coverage and attribution. Never invent a fare, coordinate or
   effectivity date — mark provisional values `needs_verification: true`. Data
@@ -69,4 +88,5 @@ against the live stack). Unit tests are offline: no network calls in `npm test`.
 
 Open a PR using [.github/pull_request_template.md](.github/pull_request_template.md)
 with the real commands and output in the verification section. One maintainer
-review is required, and `main` must stay green.
+review is required, and `main` must stay green. For a security vulnerability, use
+the private process in [SECURITY.md](SECURITY.md) instead of a PR or issue.

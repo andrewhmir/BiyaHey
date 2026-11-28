@@ -22,6 +22,27 @@ The UI is Tailwind v4 on an app-owned token set in
 the **Figtree** typeface and a light canvas. The deployment contract is in
 [docs/INTEGRATION.md](docs/INTEGRATION.md).
 
+## Documentation
+
+The [documentation index](docs/README.md) maps every guide by role. The short
+version:
+
+- [Architecture](docs/ARCHITECTURE.md) and [API](docs/API.md) — how the PWA, BFF,
+  router and data pipeline fit together, and the exact HTTP contract.
+- [Data](docs/DATA.md), [data contribution](docs/CONTRIBUTING-DATA.md) and
+  [community routes](docs/COMMUNITY-ROUTES.md) — every dataset, its licence and
+  schema, and how riders and maintainers add or correct data.
+- [Development](docs/DEVELOPMENT.md), [testing](docs/TESTING.md) and the
+  [web-app guide](docs/WEB-APP.md) — local setup, commands, test layers and the
+  front-end architecture.
+- [Pipelines](docs/PIPELINES.md) and [integration](docs/INTEGRATION.md) — the
+  data build and how to host a deployment.
+- [FAQ](docs/FAQ.md), [security policy](SECURITY.md),
+  [contributing](CONTRIBUTING.md) and [AI disclosure](AI_DISCLOSURE.md).
+
+`npm run check:docs` (part of `npm run ci`) keeps links, anchors, the docs index
+and reader-facing references honest.
+
 ## Features
 
 - **Map-first, one screen** — a persistent MapLibre map behind a mobile bottom
@@ -114,9 +135,10 @@ the dev VM the tailnet URLs <https://devvm1.tailf19a1a.ts.net/> and
 (`npm run perf:audit`) are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 Before opening a PR, run `npm run ci` (lint, typecheck, offline tests, data
-schemas, fare staleness). `npm run build` produces the static PWA in
+schemas, fare staleness, docs). `npm run build` produces the static PWA in
 `apps/web/dist`. Everything else — repo layout, commands, data build, env vars
-and how screens route — is in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+and how screens route — is in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), and
+the full docs map is in [docs/README.md](docs/README.md).
 
 ## Data provenance and licences
 
@@ -132,7 +154,7 @@ shown without its source and effectivity date. Details:
 | Curated jeepney/UV inventory (`data/routes/`) | **CC BY-SA 2.0** | OSM Wiki; attribution ships inside the GTFS |
 | Community route submissions (`data/community/`) | **CC0 1.0** | rider-contributed, verified before routing; workflow in [docs/COMMUNITY-ROUTES.md](docs/COMMUNITY-ROUTES.md) |
 | Fare matrices (`data/fares/`) | government public information, transcribed | LTFRB / LRTA / LRMC / MRT-3; effectivity dates always displayed |
-| Documentation (`docs/`, `README.md`, `CONTRIBUTING.md`) | **CC BY 4.0** | includes the screenshots |
+| Documentation (`docs/` and the project Markdown guides) | **CC BY 4.0** | includes the screenshots |
 
 Sakay/PTAC 2014 GTFS, BusMaps and any feed without a reuse grant are **never**
 shipped. Data changes must pass `npm run validate:data` and the licence gate in
@@ -160,4 +182,6 @@ CI (`.github/workflows/licence-gate.yml`).
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
 [Code of Conduct](CODE_OF_CONDUCT.md). AI-assisted contributions are welcome and
 must be disclosed — see [AI_DISCLOSURE.md](AI_DISCLOSURE.md) and the PR
-template.
+template. Security issues go through the [security policy](SECURITY.md), never a
+public issue; data contributions (routes, fare corrections, provenance) have
+their own guide: [docs/CONTRIBUTING-DATA.md](docs/CONTRIBUTING-DATA.md).

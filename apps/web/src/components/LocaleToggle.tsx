@@ -1,3 +1,7 @@
+/**
+ * TL / EN locale switch, rendered on the dark utility bar (`tone="dark"`) or on
+ * light surfaces; the choice persists through the locale provider.
+ */
 import { useCopy } from '../i18n';
 import type { Locale } from '../copy';
 

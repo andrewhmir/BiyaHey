@@ -1,3 +1,11 @@
+/**
+ * `/plan` — route options for the trip encoded in the query string.
+ *
+ * `usePlan` posts the parsed draft once per trip; the filter chips only re-rank
+ * the response locally. The whole plan is drawn on the persistent map, the lead
+ * option is selected, and selection changes are announced. Incomplete links get
+ * a notice instead of a request. Panel detent: `half`.
+ */
 import type { PlanResponse } from '@biyahey/shared';
 import { ArrowLeft, ArrowRight, RefreshCw, TriangleAlert } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';

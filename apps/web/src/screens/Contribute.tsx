@@ -1,3 +1,12 @@
+/**
+ * `/contribute` — the community route submission form: add a route or correct
+ * one, validated on the client before anything leaves the page.
+ *
+ * A valid draft can open a prefilled GitHub issue, copy the YAML, or download
+ * it; an inline preview shows the exact submission. Submitting focuses the
+ * first invalid field. No API calls: the app never writes data itself.
+ * Panel detent: `full`.
+ */
 import { Check, Copy, Download, ExternalLink, Github, TriangleAlert } from 'lucide-react';
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Footer } from '../components/Footer';

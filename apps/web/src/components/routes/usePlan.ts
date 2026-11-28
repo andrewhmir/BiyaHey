@@ -1,10 +1,16 @@
+/**
+ * `POST /plan` for the trip currently in the URL, with a retry counter and an
+ * abort on unmount; a successful response is remembered for `/trip/:id`.
+ */
 import type { PlanRequest, PlanResponse } from '@biyahey/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, planTrip } from '../../lib/api';
 import { rememberPlan } from '../../lib/planCache';
 
+/** The lifecycle of one plan request. */
 export type PlanStatus = 'loading' | 'success' | 'error';
 
+/** What `/plan` renders from: the current status, its payload and a retry. */
 export interface PlanOutcome {
   status: PlanStatus;
   data: PlanResponse | null;

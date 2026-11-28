@@ -1,3 +1,7 @@
+/**
+ * Parsing helpers for registry URL fields, which may publish several http(s)
+ * links separated by `·`, and for labelling those links.
+ */
 /** Split a registry `url` field into the http(s) entries it publishes. */
 export function urlsFrom(value: string): string[] {
   return value

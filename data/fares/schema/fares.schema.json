@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "BiyaHey! PUV fare matrix",
-  "description": "Shape of data/fares/fares-2026-09-28.yaml (spec §8.3). Rows inherit the matrix header unless they override source_id, effective_from or source_url.",
+  "description": "Shape of data/fares/fares-2026-09-28.yaml. Rows inherit the matrix header unless they override source_id, effective_from or source_url.",
   "type": "object",
   "additionalProperties": false,
   "required": ["matrix_id", "effective_from", "source_id", "source_url", "currency", "fares"],

@@ -1,3 +1,10 @@
+/**
+ * `/` — the entry screen: a search-first card on top of the live map.
+ *
+ * Shows the three most recent device-local trips and links to search, saved
+ * trips and the data sources. It asks the panel for the `peek` detent and
+ * clears the map on mount so no previous route shows through.
+ */
 import { Bookmark, Database, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';

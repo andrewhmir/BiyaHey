@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "BiyaHey! free-ride route overrides",
-  "description": "Shape of data/fares/free-ride-routes.yaml (spec 8.3, ruling R25). The list ships empty because no free-ride service contract has been corroborated; every future row must cite where the zero fare was verified. Validated by `npm run validate:data`.",
+  "description": "Shape of data/fares/free-ride-routes.yaml. The list ships empty because no free-ride service contract has been corroborated; every future row must cite where the zero fare was verified. Validated by `npm run validate:data`.",
   "type": "object",
   "additionalProperties": false,
   "required": ["routes"],

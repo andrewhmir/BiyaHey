@@ -1,3 +1,10 @@
+/**
+ * One stored trip row on `/saved`: the trip opened by its `Open` link, with
+ * inline rename and a two-step delete confirmation.
+ *
+ * Fare and staleness labels come from the row's own snapshot plus the current PUV
+ * matrix date, never from a fresh request.
+ */
 import type { ItineraryDto } from '@biyahey/shared';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
@@ -23,6 +30,7 @@ function savedFareLabel(itinerary: ItineraryDto, t: Translate): string {
   return t('saved.farePartial', { amount: formatFare(fare.amount) });
 }
 
+/** Props for `SavedTripRow`; rename/delete callbacks exist only for saved rows. */
 export interface SavedTripRowProps {
   row: SavedTrip;
   kind: 'saved' | 'recent';

@@ -1,3 +1,7 @@
+/**
+ * The expandable stop list inside a ride leg on the trip screen: ordered stops
+ * with their board / alight labels and scheduled times.
+ */
 import type { LegStopDto } from '@biyahey/shared';
 import { formatClockTime } from '../../lib/format';
 import { useCopy } from '../../i18n';

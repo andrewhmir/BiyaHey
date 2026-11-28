@@ -1,7 +1,11 @@
 # Development
 
 How to run, build and test BiyaHey! locally. Integration story:
-[INTEGRATION.md](INTEGRATION.md); contribution rules: [../CONTRIBUTING.md](../CONTRIBUTING.md).
+[INTEGRATION.md](INTEGRATION.md); contribution rules: [../CONTRIBUTING.md](../CONTRIBUTING.md);
+documentation map: [README.md](README.md). The system-level guides are
+[ARCHITECTURE.md](ARCHITECTURE.md), [API.md](API.md), [DATA.md](DATA.md),
+[PIPELINES.md](PIPELINES.md), [WEB-APP.md](WEB-APP.md) and
+[TESTING.md](TESTING.md).
 
 ## Repository layout
 
@@ -14,7 +18,8 @@ pipelines/         Python data build: download → osm clip → publish
 data/              provenance registry, fare matrices, curated routes, community
                    route submissions (no build output)
 scripts/           dev, data-build, validate-data, check-fares, serve-web, perf-audit
-docs/              this page, integration guide, performance notes, screenshots
+docs/              documentation index, architecture/API/data/pipeline/web/testing
+                   guides, this page, integration/performance, screenshots
 ```
 
 `data/build/` and `data/snapshots/` are generated and gitignored — never commit
@@ -100,7 +105,8 @@ docker compose up -d --force-recreate --wait routing
 | `npm run test:integration` | yes (`API_URL`, `MOTIS_URL`) | live API/router golden and MOTIS suites |
 | `npm run validate:data` | no | JSON-Schema validation of every `data/**` file |
 | `npm run check:fares` | no | fare-matrix staleness (183-day rule) |
-| `npm run ci` | no | all of the above in CI order |
+| `npm run check:docs` | no | docs gate: relative links/anchors, `docs/README.md` index coverage, required root files, no internal planning references |
+| `npm run ci` | no | all of the above in CI order, including the docs gate |
 | `npm run build` | no | production PWA in `apps/web/dist` |
 | `npm run preview:web` | no (needs BFF for data) | build + serve the production PWA on `:8099` |
 | `npm run preview:web:watch` | no (needs BFF for data) | same, rebuilding on source changes |
@@ -144,3 +150,21 @@ panel. Routes are declared in `apps/web/src/app.tsx`:
 Shared context: `src/i18n.tsx` (`t()`, Taglish default), `src/copy.ts` (all
 copy), `src/lib/api.ts` (BFF client), `src/map/store.ts` (`mapActions`,
 `useMapState`).
+
+## Documentation
+
+The docs are part of the build: `npm run check:docs` (inside `npm run ci`)
+verifies relative links and anchors, requires every `docs/` page to be linked
+from [docs/README.md](README.md), and rejects internal planning references in
+reader-facing Markdown. When you add a page:
+
+1. put it under `docs/` (or beside the workspace it documents, e.g.
+   `pipelines/README.md`);
+2. add it to the [documentation index](README.md) with a one-line description;
+3. use relative links so the page works on a branch, in a fork and on GitHub;
+4. run `npm run check:docs`.
+
+The reference guides are [ARCHITECTURE.md](ARCHITECTURE.md), [API.md](API.md),
+[DATA.md](DATA.md), [PIPELINES.md](PIPELINES.md), [WEB-APP.md](WEB-APP.md) and
+[TESTING.md](TESTING.md); data contributions start at
+[CONTRIBUTING-DATA.md](CONTRIBUTING-DATA.md).

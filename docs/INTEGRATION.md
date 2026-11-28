@@ -6,6 +6,12 @@ wrapper, no account system and no affiliation with any other service or
 organisation: a deployment is just this repository's services on your own
 domains. This page is the contract for deploying and integrating it.
 
+## See also
+
+The system design is in [ARCHITECTURE.md](ARCHITECTURE.md), the endpoint
+reference in [API.md](API.md), the data build and artifacts in
+[PIPELINES.md](PIPELINES.md), and the docs map in [README.md](README.md).
+
 ## What the app calls
 
 All data comes from the BiyaHey! BFF (Fastify, default `:8787`); the app never

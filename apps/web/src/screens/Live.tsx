@@ -1,3 +1,10 @@
+/**
+ * `/trip/:id/live` — the leg-by-leg walkthrough for a resolved trip.
+ *
+ * The current step mirrors `activeLegIndex` in the map store, so a map tap and
+ * Next/Previous stay in sync; the finish state is local. There is no real-time
+ * vehicle data, and the copy says so. Panel detent: `half`.
+ */
 import { ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';

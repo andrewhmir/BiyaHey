@@ -1,30 +1,27 @@
-"""Approximate administrative-region split of a built GTFS feed (Task 3).
+"""Approximate administrative-region split of a built GTFS feed.
 
 Why this module exists
 ----------------------
-The national publish (plan ``2026-11-04-ph-wide-coverage``, ruling R6/R17) has to
-answer "how much of the country does this feed reach?" per region, not only in
-total. No administrative-boundary dataset exists in this repository, so the only
-documented geometry available is the recon pass's coarse region boxes.
+The national publish has to answer "how much of the country does this feed
+reach?" per region, not only in total. No administrative-boundary dataset is
+committed, so region assignment uses the coarse axis-aligned bounding boxes
+documented here and in ``docs/PIPELINES.md``.
 
-The boxes below are copied verbatim from that pass and are the same ones the
-recon used to bucket national route relations. They are the brief's 16
-administrative regions plus BARMM (17 boxes in total); BARMM has no route
-relations in the 2026-11 snapshot. Assignment follows the recon rule: NCR is
-tested first, then the **smallest-area containing box** wins (ties by listed
-order). Points outside every box are returned as ``"unassigned"`` rather than
-forced into a neighbour.
+The boxes below cover the country's 16 administrative regions plus BARMM (17
+boxes in total); BARMM has no route relations in the 2026-11 snapshot.
+Assignment follows one documented rule: NCR is tested first, then the
+**smallest-area containing box** wins (ties by listed order). Points outside
+every box are returned as ``"unassigned"`` rather than forced into a neighbour.
 
 Caveat, stated rather than hidden
 ---------------------------------
 The boxes are **axis-aligned approximations**, not administrative boundaries.
 They overlap heavily (e.g. CAR and Regions I/II, Region IV-B's sea area), so a
 boundary-adjacent stop can be attributed to the neighbouring region; a route is
-placed by the regions its stops touch, not by a surveyed alignment. The recon
-document (``docs/research/2026-11-04-ph-wide-coverage-recon.md`` §3) states the
-same caveat and calls the per-stop counts in the national feed the displayable
-number — this module is that implementation. Use the counts as a coverage
-indicator, never as a legal boundary or a fare-zone source.
+placed by the regions its stops touch, not by a surveyed alignment. The
+per-stop counts in the national feed are the displayable number — this module is
+that implementation. Use the counts as a coverage indicator, never as a legal
+boundary or a fare-zone source.
 
 Counting rules
 --------------
@@ -38,9 +35,9 @@ Counting rules
   ``"unassigned"`` (never dropped), and ``"unassigned"`` is also exposed as a
   top-level key for the artifact reader.
 
-Region V (Bicol) is grouped with Luzon, where it administratively belongs; the
-recon scan's working table placed it with the Visayas, so the recon's heuristic
-island numbers are not directly comparable with these administrative roll-ups.
+Region V (Bicol) is grouped with Luzon, where it administratively belongs; an
+island-group roll-up that placed it with the Visayas would not be directly
+comparable with these administrative totals.
 """
 
 from __future__ import annotations
@@ -64,8 +61,8 @@ __all__ = [
 UNASSIGNED = "unassigned"
 
 #: One coarse region box: ``(name, lat_min, lon_min, lat_max, lon_max)``.
-#: Copied verbatim from the Phase-0 recon pass (same order, same values); the
-#: order breaks area ties and NCR must stay first because it is tested first.
+#: The order breaks area ties and NCR must stay first because it is tested
+#: first.
 REGION_BOXES: Tuple[Tuple[str, float, float, float, float], ...] = (
     ("NCR", 14.35, 120.90, 14.80, 121.15),
     ("CAR", 16.10, 120.45, 17.90, 121.55),
@@ -121,7 +118,7 @@ REGION_ROLLUPS: Dict[str, List[str]] = {
 def region_for_point(lat: float, lon: float) -> str:
     """Assign one coordinate to its approximate region box, or ``"unassigned"``.
 
-    Implements the recon rule verbatim: NCR is checked first, then the
+    Implements the documented rule: NCR is checked first, then the
     smallest-area containing box wins (ties broken by :data:`REGION_BOXES`
     order). Box edges are inclusive.
 
@@ -144,7 +141,7 @@ def region_for_point(lat: float, lon: float) -> str:
     if not (math.isfinite(lat) and math.isfinite(lon)):
         return UNASSIGNED
 
-    # NCR is tested first by the recon rule, before any overlapping box.
+    # NCR is tested first, before any overlapping box.
     name, lat_min, lon_min, lat_max, lon_max = REGION_BOXES[0]
     if lat_min <= lat <= lat_max and lon_min <= lon <= lon_max:
         return name

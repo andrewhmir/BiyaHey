@@ -1,3 +1,7 @@
+/**
+ * Shared dead-end state for `/trip/:id` and `/trip/:id/live` when no itinerary
+ * can be resolved: no id, or a plan that has expired from device storage.
+ */
 import { ArrowLeft } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useCopy } from '../../i18n';

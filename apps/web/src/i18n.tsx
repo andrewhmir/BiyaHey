@@ -1,3 +1,7 @@
+/**
+ * The locale provider and the `useCopy()` hook every screen translates with:
+ * the chosen locale persists in localStorage and is mirrored to `<html lang>`.
+ */
 import {
   createContext,
   useCallback,
@@ -32,6 +36,7 @@ function storedLocale(): Locale {
   }
 }
 
+/** Provides the locale, its setter and a bound `t` to the whole app. */
 export function LocaleProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(storedLocale);
 
@@ -56,6 +61,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
 }
 
+/** The active locale, its setter and a `t` bound to that locale. */
 export function useCopy(): LocaleValue {
   return useContext(LocaleContext);
 }

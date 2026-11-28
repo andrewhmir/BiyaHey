@@ -1,3 +1,11 @@
+/**
+ * `/search` — the directions form: From, up to two via stops, and To.
+ *
+ * Prefills from `?from=…&dest=…&via=…`, runs the debounced place typeahead and
+ * offers a single device-location read as a start point. Submitting navigates
+ * to `/plan`; the map is cleared on mount so a stale route never shows behind
+ * the form. Panel detent: `full`.
+ */
 import type { SearchResultDto } from '@biyahey/shared';
 import {
   ArrowUpDown,

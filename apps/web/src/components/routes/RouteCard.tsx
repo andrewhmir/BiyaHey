@@ -1,3 +1,10 @@
+/**
+ * One route option card on `/plan`: duration and arrival, the fare with its
+ * matrix/source provenance, the mode ribbon, transfers and walk distance.
+ *
+ * The card body selects the option on the map; the footer link opens
+ * `/trip/:id` with the trip query so rider place names survive navigation.
+ */
 import type { DataSource, FareQuote, ItineraryDto } from '@biyahey/shared';
 import { ArrowRight, Check, TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -23,6 +30,7 @@ function fareSourceName(fare: FareQuote, sources: readonly DataSource[]): string
   return sources.find((source) => source.id === fare.source_id)?.name ?? null;
 }
 
+/** Props for `RouteCard`: the itinerary, the response's sources, and its two actions. */
 export interface RouteCardProps {
   itinerary: ItineraryDto;
   sources: readonly DataSource[];

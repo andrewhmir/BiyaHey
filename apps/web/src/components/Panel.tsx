@@ -1,3 +1,12 @@
+/**
+ * The one surface every screen renders into: a bottom sheet on phones and the
+ * left sidebar on desktop.
+ *
+ * A screen requests a height (`peek`/`half`/`full`) through `usePanelDetent`;
+ * the panel reports its measured height to the map store as the map's inset so
+ * route fits stay visible. Screen content scrolls inside the panel, not the
+ * page.
+ */
 import {
   createContext,
   useContext,
@@ -9,6 +18,7 @@ import {
 import { useCopy } from '../i18n';
 import { mapActions } from '../map/store';
 
+/** The three sheet heights a screen can ask the panel for on phones. */
 export type Detent = 'peek' | 'half' | 'full';
 
 const DETENTS: Record<Detent, string> = {
@@ -46,6 +56,7 @@ interface PanelValue {
 
 const PanelContext = createContext<PanelValue>({ detent: 'half', setDetent: () => undefined });
 
+/** Current detent plus its setter, for controls rendered outside the panel. */
 export function usePanel(): PanelValue {
   return useContext(PanelContext);
 }

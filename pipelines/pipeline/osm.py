@@ -66,15 +66,15 @@ from .schema import validate_coverage
 #: the file itself is refreshed ~daily, so the *snapshot* is recorded separately.
 GEOFABRIK_PH_URL = "https://download.geofabrik.de/asia/philippines-latest.osm.pbf"
 
-#: Snapshot the research note verified: Geofabrik PH data to 2026-10-31T21:23Z
-#: (docs/research/ph-transit-datasets.md §1 row 1.1). Re-check before an
-#: acceptance run; the runbook records the date of every build.
+#: Snapshot this pipeline targets: Geofabrik PH data to 2026-10-31T21:23Z.
+#: Re-check before an acceptance run; docs/PIPELINES.md records how a build
+#: captures the extract snapshot date.
 GEOFABRIK_SNAPSHOT_DATE = "2026-10-31"
 GEOFABRIK_SNAPSHOT_TIMESTAMP = "2026-10-31T21:23:00Z"
 
-#: Metro Manila bbox researched in docs/research/ph-transit-datasets.md §1 row 1.5.
+#: Metro Manila bbox used by the NCR clip (documented in docs/PIPELINES.md).
 #: Order is (min_lat, min_lon, max_lat, max_lon) — NOT osmium's text order;
-#: use :func:`bbox_text` when an osmium/GeoJSON string is needed (ruling R5).
+#: use :func:`bbox_text` when an osmium/GeoJSON string is needed.
 NCR_BBOX: Tuple[float, float, float, float] = (14.35, 120.90, 14.80, 121.15)
 
 BBox = Tuple[float, float, float, float]
