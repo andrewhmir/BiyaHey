@@ -24,12 +24,12 @@ export function Header() {
       <div className="hidden h-9 items-center justify-between gap-4 bg-navy px-4 text-xs text-white/80 md:flex lg:px-6">
         <p className="truncate">{t('app.communityPortal')}</p>
         <div className="flex items-center gap-4">
-          <Link to="/sources" className="hover:text-white hover:underline">
+          <Link to="/sources" className="text-white/80 hover:text-white hover:underline">
             {t('nav.data')}
           </Link>
           <a
             href="https://github.com/andrewhmir/BiyaHey"
-            className="hover:text-white hover:underline"
+            className="text-white/80 hover:text-white hover:underline"
             rel="noreferrer"
           >
             {t('app.github')}

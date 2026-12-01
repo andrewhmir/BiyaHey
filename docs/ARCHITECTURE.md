@@ -92,8 +92,10 @@ Generated output (`data/build/`, `data/snapshots/`, `apps/web/dist/`,
 
 ## Request lifecycle: `POST /plan`
 
-`/plan` is the only multi-step request in the system. The path below is the
-order the BFF actually executes, with the module that owns each stage.
+`/plan` is the multi-step request at the core of the system; `/route-sketch`
+is the other multi-call route (one direct request per waypoint pair, see
+[API.md](API.md)). The path below is the order the BFF actually executes for
+`/plan`, with the module that owns each stage.
 
 1. **Validation.** [`parsePlanRequest`](../services/api/src/domain/itinerary.ts)
    checks the body with a `zod` schema: coordinates in range, at most two `via`
@@ -255,6 +257,7 @@ error or a fabricated one.
 | Route geometry contradicts the timetable | The itinerary is dropped by the plausibility guard and counted in `x-biyahey-implausible-dropped`. |
 | The typeahead query is too short, unknown or fuzzy | `200` with `partial: true` and whatever groups could be filled; the PWA invites more typing instead of claiming there are no results. |
 | The router is down or times out | `/plan` answers `502 ROUTER_UNAVAILABLE`; `/search` still answers `200 partial`. `/health` remains a liveness probe only. |
+| A sketch waypoint pair cannot be routed | `/route-sketch` joins that pair with a straight line and still answers `200`; the map keeps the dashed sketch instead of blocking the wizard. |
 | The fare matrix is older than 183 days | `/fares/status` reports `stale: true`, and each `/fares/quote` response carries the same verdict for its own `effective_from`; the UI can label the amount instead of pretending it is current. |
 | The tricycle terminal artifact is absent | Walk legs carry no hint; no error is raised, because a hint is optional data. |
 | The community registry is empty or has only unverified rows | Nothing is applied; `crowd-reports` appears only after a maintainer verifies a submission. |

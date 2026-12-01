@@ -94,8 +94,11 @@ The data is public and stays public, so keep personal data out of it.
 
 This is the rider-facing path. The short version:
 
-1. Open `/contribute` in the app and fill the form, or open a GitHub issue
-   describing the route and its evidence.
+1. Open `/contribute` in the app. For a new route, search the stop typeahead to
+   sketch the route's stops on the map in travel order (the first stop is the
+   start, the last is the end), then fill in the details and evidence. For a
+   correction, pick "A correction to an existing route" and fill only the fields
+   that change. Or open a GitHub issue describing the route and its evidence.
 2. The form's "Download the YAML" option produces a row; a maintainer can add it
    to `data/community/route-submissions.yaml` as `status: pending`.
 3. For a pull request, add the `pending` row yourself, run

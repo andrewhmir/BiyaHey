@@ -124,6 +124,51 @@ const TL = {
   'contribute.docsHeading': 'Paano ito gumagana',
   'contribute.docsBody':
     'Pendiente ang bawat isinumite. Titingnan ng maintainer ang ebidensya; kapag verified, papasok ito sa data build at lalabas sa app pagkatapos ng feed rebuild. Ang mga di-verified na row ay hindi kailanman lumalabas sa mapa.',
+
+  // --- Contribute: add-route wizard ---------------------------------------
+  'contribute.stepperLabel': 'Mga hakbang',
+  'contribute.stepSketch': 'Mga hintuan',
+  'contribute.stepDetails': 'Detalye',
+  'contribute.stepSend': 'Ebidensya',
+  'contribute.next': 'Susunod',
+  'contribute.sketchTitle': 'Saan nagsisimula at nagtatapos ang ruta?',
+  'contribute.sketchIntro':
+    'Idagdag ang mga stop sa travel order. Ang unang stop ang simula at ang huling stop ang dulo; makikita agad ang sketch sa mapa.',
+  'contribute.sketchLegend':
+    'Berdeng pin ang simula, pula ang dulo. Ang dashed na linya ay sketch lang — sinusundan ang mga kalsada kapag posible, pero hindi ito ang eksaktong ruta.',
+  'contribute.stopSearchLabel': 'Maghanap ng stop',
+  'contribute.stopSearchHint': 'Piliin sa listahan para lumitaw ito sa mapa.',
+  'contribute.stopSearchPlaceholder': 'Hal. Cubao',
+  'contribute.stopSearchIdle': 'Mag-type para maghanap ng stop.',
+  'contribute.stopsRequired': 'Kailangan ng at least dalawang stop — ang simula at ang dulo.',
+  'contribute.stopFallbackToggle': 'I-type na lang ang pangalan ng stop',
+  'contribute.stopFallbackHint':
+    'Kung wala sa search ang terminal, ilagay ang eksaktong pangalan. Hindi ito lalabas sa mapa, pero kasama pa rin ito sa isinumite.',
+  'contribute.stopFallbackLabel': 'Pangalan ng stop',
+  'contribute.stopFallbackAdd': 'Idagdag ang pangalan',
+  'contribute.stopListLabel': 'Mga stop sa travel order',
+  'contribute.stopsEmpty': 'Wala pang stop. Maghanap sa itaas para idagdag ang simula.',
+  'contribute.stopStart': 'Simula',
+  'contribute.stopEnd': 'Dulo',
+  'contribute.stopNumber': 'Hinto {index}',
+  'contribute.stopMoveUp': 'Igalaw pataas ang {name}',
+  'contribute.stopMoveDown': 'Igalaw pababa ang {name}',
+  'contribute.stopRemove': 'Alisin ang {name}',
+  'contribute.stopUnplaced': 'Wala sa mapa — tiyaking eksakto ang pangalan.',
+  'contribute.stopAdded': 'Naidagdag: {name} — {count} na stop sa listahan.',
+  'contribute.stopDuplicate': 'Nasa listahan na ang stop na iyon.',
+  'contribute.stopLimit': 'Hanggang {count} stop lang ang puwedeng idagdag.',
+  'contribute.detailsTitle': 'Detalye ng ruta',
+  'contribute.detailsIntro':
+    'Isulat ito gaya ng nakalathala sa ebidensya. Huwag hulaan ang walang ebidensya.',
+  'contribute.endpointsAutofillHint':
+    'Awtomatikong napupuno mula sa unang at huling stop. Baguhin lang kung iba ang sabi ng ebidensya.',
+  'contribute.sendTitle': 'Ebidensya at pagpapadala',
+  'contribute.sendIntro':
+    'Kailangan ng link na nagpapatunay ng ruta. Titingnan ito ng maintainer bago lumabas sa app.',
+  'contribute.whatNextHeading': 'Ano ang susunod?',
+  'contribute.whatNextBody':
+    'Pendiente ang isinumite. Titingnan ng maintainer ang ebidensya; kapag verified, papasok ito sa data build at lalabas pagkatapos ng feed rebuild.',
   'desktop.mapLabel': 'Mapa ng ruta',
   'home.searchPill': 'Saan ka pupunta?',
   'home.planPrompt': 'Plano ng biyahe',
@@ -622,6 +667,50 @@ const EN: Record<StringKey, string> = {
   'contribute.docsHeading': 'How this works',
   'contribute.docsBody':
     'Every submission starts pending. A maintainer checks the evidence, and a verified row enters the data build and reaches the app after a feed rebuild. Unverified rows never reach the map.',
+
+  // --- Contribute: add-route wizard ---------------------------------------
+  'contribute.stepperLabel': 'Steps',
+  'contribute.stepSketch': 'Stops',
+  'contribute.stepDetails': 'Details',
+  'contribute.stepSend': 'Evidence',
+  'contribute.next': 'Next',
+  'contribute.sketchTitle': 'Where does the route start and end?',
+  'contribute.sketchIntro':
+    'Add the stops in travel order. The first stop is the start and the last is the end; the sketch appears on the map as you go.',
+  'contribute.sketchLegend':
+    'Green pin is the start, red is the end. The dashed line is a sketch — it follows the streets where it can, but it is not the exact route.',
+  'contribute.stopSearchLabel': 'Search for a stop',
+  'contribute.stopSearchHint': 'Pick from the list so it appears on the map.',
+  'contribute.stopSearchPlaceholder': 'e.g. Cubao',
+  'contribute.stopSearchIdle': 'Type to search for a stop.',
+  'contribute.stopsRequired': 'At least two stops are required — the start and the end.',
+  'contribute.stopFallbackToggle': 'Type the stop name instead',
+  'contribute.stopFallbackHint':
+    'If the search cannot find the terminal, enter its exact name. It will not appear on the map but is still submitted.',
+  'contribute.stopFallbackLabel': 'Stop name',
+  'contribute.stopFallbackAdd': 'Add the name',
+  'contribute.stopListLabel': 'Stops in travel order',
+  'contribute.stopsEmpty': 'No stops yet. Search above to add the start.',
+  'contribute.stopStart': 'Start',
+  'contribute.stopEnd': 'End',
+  'contribute.stopNumber': 'Stop {index}',
+  'contribute.stopMoveUp': 'Move {name} earlier',
+  'contribute.stopMoveDown': 'Move {name} later',
+  'contribute.stopRemove': 'Remove {name}',
+  'contribute.stopUnplaced': 'Not on the map — make sure the name is exact.',
+  'contribute.stopAdded': 'Added: {name} — {count} stops in the list.',
+  'contribute.stopDuplicate': 'That stop is already in the list.',
+  'contribute.stopLimit': 'You can add up to {count} stops.',
+  'contribute.detailsTitle': 'Route details',
+  'contribute.detailsIntro': 'Write this as the evidence publishes it. Never guess a blank.',
+  'contribute.endpointsAutofillHint':
+    'Filled from the first and last stop. Change it only when the evidence says otherwise.',
+  'contribute.sendTitle': 'Evidence and sending',
+  'contribute.sendIntro':
+    'A link that backs the route is required. A maintainer reviews it before it reaches the app.',
+  'contribute.whatNextHeading': 'What happens next?',
+  'contribute.whatNextBody':
+    'Your submission starts pending. A maintainer checks the evidence; when verified, it enters the data build and reaches the app after a feed rebuild.',
   'desktop.mapLabel': 'Route map',
   'home.searchPill': 'Where are you going?',
   'home.planPrompt': 'Plan a trip',

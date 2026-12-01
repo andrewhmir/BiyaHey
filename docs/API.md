@@ -1,7 +1,7 @@
 # HTTP API reference
 
 The BiyaHey! BFF is a Fastify service in `services/api/` that the PWA calls for
-search, itineraries, fares and data provenance. This page is the complete HTTP
+search, itineraries, fares, data provenance and the /contribute sketch path. This page is the complete HTTP
 contract: endpoints, request and response fields, error codes, caching and the
 diagnostic headers on `/plan`. The system context is in
 [ARCHITECTURE.md](ARCHITECTURE.md); to run the service locally see
@@ -57,8 +57,8 @@ The ETag is `W/"<base64url sha256 of the body>"`. Revalidate with
 `If-None-Match`; a match answers `304` with an empty body while keeping the
 `ETag` and `Cache-Control` headers. Comparison follows RFC 9110 weak rules, so a
 strong spelling of the tag, a comma-separated list or `*` also matches. A
-different representation is resent in full. `/health`, `/search`, `/plan` and
-`/fares/quote` are not cached.
+different representation is resent in full. `/health`, `/search`, `/plan`,
+`/route-sketch` and `/fares/quote` are not cached.
 
 ## Errors
 
@@ -395,6 +395,38 @@ not a data source, and is never cited.
 | Router down, timed out or malformed | `502 ROUTER_UNAVAILABLE` |
 | Router rejected the query with `4xx` | `502 ROUTER_ERROR` with the upstream status/detail |
 | Itinerary cites an unregistered source id | `422 UNKNOWN_SOURCE`; this indicates a server/data mismatch, not a bad client request |
+
+## `POST /route-sketch`
+
+The display-only street path behind a `/contribute` route draft. The wizard
+sends its ordered placed stops; the BFF routes each consecutive pair directly
+on the street graph (driving first, walking when the driving graph has no
+connection) and returns one connected path for the map. Nothing in this request
+is stored or submitted: the community row keeps names only.
+
+```bash
+curl -fsS -X POST http://localhost:8787/route-sketch \
+  -H 'Content-Type: application/json' \
+  -d '{"points":[{"lat":14.619,"lon":121.053},{"lat":14.627,"lon":121.064},{"lat":14.631,"lon":121.072}]}'
+```
+
+Request body: `{"points": [{"lat": number, "lon": number}, ...]}` — 2 to 20
+waypoints in travel order, with finite coordinates in range. A malformed body
+is `400 INVALID_BODY`, matching `/plan`.
+
+`200 OK`:
+
+```json
+{ "path": [{ "lat": 14.619, "lon": 121.053 }, { "lat": 14.631, "lon": 121.072 }] }
+```
+
+`path` is the routed polyline as `lat`/`lon` objects, in travel order. The map
+draws it as a dashed sketch: it follows the streets where the router can trace
+them, but it is never presented as the official route alignment. A pair the
+router cannot trace (no street connection, or a downed router) is joined by its
+two waypoints, so the response is always a connected path and the wizard stays
+usable. Unlike `POST /plan`, this endpoint does not answer `5xx` for a routing
+failure, because the sketch is decorative. `/route-sketch` is not cached.
 
 ## `POST /fares/quote`
 

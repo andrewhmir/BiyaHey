@@ -47,9 +47,30 @@ export interface MotisWalkQuery {
   maxDirectTime: number;
 }
 
+/**
+ * Query accepted by {@link MotisClient.directRoute}: one street path between
+ * two coordinates with a single direct travel mode (no transit).
+ */
+export interface MotisDirectQuery {
+  origin: { lat: number; lon: number };
+  destination: { lat: number; lon: number };
+  /** ISO 8601 departure timestamp, passed through to MOTIS. */
+  time: string;
+  /**
+   * Travel mode for the direct path. The contributed route is a road vehicle
+   * route, so `CAR` is the first choice; `WALK` is the fallback when the
+   * driving graph has no connection to a waypoint.
+   */
+  mode: 'CAR' | 'WALK';
+  /** Upper bound on the direct path in **seconds** (MOTIS `maxDirectTime`). */
+  maxDirectTime: number;
+}
+
 /** Thin, injectable client for the MOTIS endpoints the BFF needs. */
 export interface MotisClient {
   plan(query: MotisPlanQuery): Promise<unknown>;
+  /** Direct-only street path for one mode; returns the raw `/api/v6/plan` payload. */
+  directRoute(query: MotisDirectQuery): Promise<unknown>;
   /** Direct-only walking request; returns the raw `/api/v6/plan` payload. */
   walkRoute(query: MotisWalkQuery): Promise<unknown>;
   geocode(text: string): Promise<unknown>;
@@ -193,6 +214,28 @@ export function createMotisClient(options: MotisClientOptions): MotisClient {
     return request(`${baseUrl}${path}?${search.toString()}`);
   }
 
+  function directRoute(query: MotisDirectQuery): Promise<unknown> {
+    // F1 (probed 2026-11-04): `transitModes=` empty disables transit and the
+    // answer arrives in `direct[0]` with `legs[0].legGeometry` (precision 6)
+    // plus real `duration` (seconds) and `distance` (metres). MOTIS 2.11.4
+    // also answers `directModes=CAR` on the same graph when asked directly
+    // (probed 2026-11-29, 9.4 km Cubao–Monumento in 566 s). `transitModes`
+    // must be sent as an empty parameter, which `requestJson` preserves.
+    // `maxDirectTime` is SECONDS; `maxTravelTime` would be minutes.
+    return requestJson('/api/v6/plan', {
+      fromPlace: `${query.origin.lat},${query.origin.lon}`,
+      toPlace: `${query.destination.lat},${query.destination.lon}`,
+      time: query.time,
+      transitModes: '',
+      directModes: query.mode,
+      maxDirectTime: query.maxDirectTime,
+    });
+  }
+
+  function walkRoute(query: MotisWalkQuery): Promise<unknown> {
+    return directRoute({ ...query, mode: 'WALK' });
+  }
+
   return {
     plan(query) {
       // No `numItineraries`: the pinned MOTIS 2.11.4 build ignores it (probed
@@ -212,22 +255,8 @@ export function createMotisClient(options: MotisClientOptions): MotisClient {
         via,
       });
     },
-    walkRoute(query) {
-      // F1 (probed 2026-11-04): `transitModes=` empty disables transit,
-      // `directModes=WALK` asks for a walking path, and the answer arrives in
-      // `direct[0]` with `legs[0].legGeometry` (precision 6) plus real
-      // `duration` (seconds) and `distance` (metres). `transitModes` must be
-      // sent as an empty parameter, which `requestJson` preserves.
-      // `maxDirectTime` is SECONDS; `maxTravelTime` would be minutes.
-      return requestJson('/api/v6/plan', {
-        fromPlace: `${query.origin.lat},${query.origin.lon}`,
-        toPlace: `${query.destination.lat},${query.destination.lon}`,
-        time: query.time,
-        transitModes: '',
-        directModes: 'WALK',
-        maxDirectTime: query.maxDirectTime,
-      });
-    },
+    directRoute,
+    walkRoute,
     geocode(text) {
       return requestJson('/api/v1/geocode', { text });
     },

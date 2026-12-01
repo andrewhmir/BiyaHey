@@ -22,6 +22,7 @@ talks to MOTIS directly and never computes a fare client-side.
 | `GET` | `/health` | liveness probe (used by the compose healthcheck) |
 | `GET` | `/search?q=&near=` | grouped typeahead (stops, landmarks, routes, saved); `near=lat,lon` adds distances |
 | `POST` | `/plan` | ranked itineraries with fares, `sources[]` and a labelled walk fallback |
+| `POST` | `/route-sketch` | display-only street path through the /contribute stop sketch; driving graph first, walking fallback, straight joints for unroutable pairs |
 | `GET` | `/sources` | provenance registry rows: dataset, publisher, SPDX licence, URL, coverage, last-checked date, attribution |
 | `GET` | `/fares/status` | fare matrix `effective_from` + staleness verdict |
 

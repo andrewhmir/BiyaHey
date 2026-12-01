@@ -21,6 +21,12 @@ import { mapActions } from '../map/store';
 /** The three sheet heights a screen can ask the panel for on phones. */
 export type Detent = 'peek' | 'half' | 'full';
 
+/** `/contribute/` and `/contribute` are the same screen; normalize the slash. */
+function normalizePath(pathname: string): string {
+  const trimmed = pathname.replace(/\/+$/, '');
+  return trimmed.length === 0 ? '/' : trimmed;
+}
+
 const DETENTS: Record<Detent, string> = {
   peek: 'h-[35dvh] min-h-[232px]',
   half: 'h-[58dvh]',
@@ -38,14 +44,12 @@ const NEXT: Record<Detent, Detent> = { peek: 'half', half: 'full', full: 'peek' 
  * shift on the first screen the rider sees.
  */
 function initialDetentFor(pathname: string): Detent {
-  if (
-    pathname === '/search' ||
-    pathname === '/saved' ||
-    pathname === '/sources' ||
-    pathname === '/contribute'
-  )
-    return 'full';
-  if (pathname === '/plan' || pathname.startsWith('/trip/')) return 'half';
+  const path = normalizePath(pathname);
+  if (path === '/search' || path === '/saved' || path === '/sources') return 'full';
+  // `/contribute` opens on the add-route sketch step, where the map must stay
+  // visible on phones; later steps and corrections ask for `full` themselves.
+  if (path === '/contribute') return 'half';
+  if (path === '/plan' || path.startsWith('/trip/')) return 'half';
   return 'peek';
 }
 

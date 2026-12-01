@@ -12,6 +12,8 @@ import type {
   FareStatusDto,
   PlanRequest,
   PlanResponse,
+  RouteSketchRequest,
+  RouteSketchResponse,
   SearchResponse,
 } from '@biyahey/shared';
 
@@ -247,6 +249,24 @@ export function searchPlaces(
 /** `POST /plan` — the itinerary options for one trip. */
 export function planTrip(request_: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {
   return request<PlanResponse>('/plan', { method: 'POST', body: JSON.stringify(request_) }, signal);
+}
+
+/**
+ * `POST /route-sketch` — the street path behind a /contribute route draft.
+ *
+ * Display-only: the response feeds the map line, never the submission payload.
+ * The wizard debounces calls and aborts the previous one, so a fast stop list
+ * edit cannot paint a stale path.
+ */
+export function sketchRoute(
+  request_: RouteSketchRequest,
+  signal?: AbortSignal,
+): Promise<RouteSketchResponse> {
+  return request<RouteSketchResponse>(
+    '/route-sketch',
+    { method: 'POST', body: JSON.stringify(request_) },
+    signal,
+  );
 }
 
 const SOURCES_KEY = 'sources';

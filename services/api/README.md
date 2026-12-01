@@ -15,6 +15,7 @@ in [`docs/API.md`](../../docs/API.md); the system context is in
 | `GET` | `/sources` | the provenance registry, in canonical order (11 rows in the repository's `data/` directory) |
 | `GET` | `/search?q=…&near=lat,lon` | grouped typeahead (`stops`, `landmarks`, `routes`, `saved`); optional `near` adds `distanceM` to every row |
 | `POST` | `/plan` | MOTIS itineraries → ranked best 3–5 options with fares and `sources[]` |
+| `POST` | `/route-sketch` | display-only street path through the /contribute stop sketch (2–20 waypoints; no fares, no registry) |
 | `POST` | `/fares/quote` | price one leg (2026 matrix, rail bands, free-ride overrides); adds `stale` |
 | `GET` | `/fares/status` | fare matrix `effective_from` + `stale` (183-day rule) |
 

@@ -110,11 +110,22 @@ A verified row **must** carry the verification block; the schema enforces it.
 
 ## Submitting
 
-**In the app:** open `/contribute`, fill the form, and choose "Open a GitHub
-issue" (a structured issue body is prefilled) or "Download the YAML" to send it
-through another channel. The form is the only rider-facing surface; it does not
-store anything server-side. Self-hosted deployments point
-`VITE_COMMUNITY_REPO_URL` at their own fork's issue tracker.
+**In the app:** open `/contribute`. For a new route, a map-first wizard asks for
+the stop sequence first: search the app's stop typeahead, add the stops in
+travel order, and the map draws them as numbered pins with a green start, a red
+end and a dashed line between them while you work. The dashed line is a sketch
+of the order, not the road path. A terminal the stop search cannot return can
+still be typed; it is submitted by name, with a warning that the map could not
+place it. Then fill in the route details, add the evidence, and choose "Open a
+GitHub issue" (a structured issue body is prefilled) or "Download the YAML" to
+send it through another channel. A correction uses the same form as before,
+with blank fields meaning "unchanged".
+
+The sketch's coordinates and stop ids never enter the submission: the registry
+row carries stop *names* only, and the data build resolves them against OSM
+stops exactly as it does for the curated inventory. The app stores nothing
+server-side. Self-hosted deployments point `VITE_COMMUNITY_REPO_URL` at their
+own fork's issue tracker.
 
 **As a pull request:** add a `pending` row to the registry, run
 `npm run validate:data`, and open the PR. A maintainer then verifies it in a

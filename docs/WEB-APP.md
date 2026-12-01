@@ -43,8 +43,8 @@ fills the panel. Navigating between screens never re-creates the map.
 | Detent | Height | Used by |
 |---|---|---|
 | `peek` | `35dvh`, min 232 px | Home |
-| `half` | `58dvh` | Route options, trip detail, live walkthrough |
-| `full` | `92dvh` | Search, saved, data sources, contribute |
+| `half` | `58dvh` | Route options, trip detail, live walkthrough, the contribute sketch step |
+| `full` | `92dvh` | Search, saved, data sources, contribute details/send and corrections |
 
 A screen asks for its detent with `usePanelDetent(detent)`. The panel's first
 render derives the same detent from `window.location.pathname`
@@ -73,7 +73,7 @@ Home.
 | `/trip/:id/live` | Leg-by-leg walkthrough (no live tracking) | [`screens/Live.tsx`](../apps/web/src/screens/Live.tsx) | half |
 | `/saved` | Saved trips and 30-day recents, readable offline | [`screens/Saved.tsx`](../apps/web/src/screens/Saved.tsx) | full |
 | `/sources` | About data: provenance, licences, fare-matrix status | [`screens/AboutData.tsx`](../apps/web/src/screens/AboutData.tsx) | full |
-| `/contribute` | Community route submission form | [`screens/Contribute.tsx`](../apps/web/src/screens/Contribute.tsx) | full |
+| `/contribute` | Community route contribution: a map-first wizard for a new route, a single form for a correction | [`screens/Contribute.tsx`](../apps/web/src/screens/Contribute.tsx) | half (sketch) / full |
 
 The shell is rendered by a parent route (`<Route element={<Layout />}>` with the
 screens as children), so all paths share one map, header and panel.
@@ -212,10 +212,12 @@ one state decides what the map draws.
 
 | State | Meaning |
 |---|---|
-| `mode` | `home` (nothing drawn), `options` (every alternative), `detail` (one itinerary) |
+| `mode` | `home` (nothing drawn), `options` (every alternative), `detail` (one itinerary), `sketch` (an ordered stop sketch) |
 | `itineraries`, `selectedId` | The plan and the emphasised option |
 | `activeLegIndex` | Focused leg in detail mode |
 | `endpoints` | Origin / via / destination pins |
+| `sketch` | Ordered sketch pins, non-null only in sketch mode |
+| `sketchPath` | Street-following path for the sketch pins (BFF-routed), or `null` for the straight connector |
 | `sources` | Provenance rows for the drawn data |
 | `userLocation` | Device fix, when the rider asks for one |
 | `fit` | `{kind, nonce}`; every camera refit bumps the nonce |
@@ -224,8 +226,12 @@ one state decides what the map draws.
 
 Actions: `reset`, `showOptions` (draws all, selects the first), `selectItinerary`
 (options mode only), `showDetail` (one itinerary, optional active leg),
-`focusLeg` (detail mode only), `setUserLocation`, `setSources`, `setLoading` and
-`setInset`. `endpointsFromDraft()` turns a URL draft into pins.
+`focusLeg` (detail mode only), `showSketch` (the ordered contribute sketch),
+`setSketchPath` (replace the sketch line with the routed street path, sketch
+mode only, no camera move), `setUserLocation`, `setSources`, `setLoading` and
+`setInset`.
+`endpointsFromDraft()` turns a URL draft into pins; `sketchEndpoints()` turns
+the contribute stop list into the sketch pins.
 
 `useShowDetail` waits for the panel's half detent to settle before fitting, so
 the first camera move is calculated against the sheet's final height.
@@ -239,7 +245,7 @@ self-hosted, trimmed OpenFreeMap Liberty style (built by
 central Metro Manila (`[120.9842, 14.5995]`, zoom 11), disables rotation and
 world copies, and turns off tile fade-in.
 
-Two GeoJSON sources are added on `style.load`:
+Three GeoJSON sources are added on `style.load`:
 
 | Layer | What it paints |
 |---|---|
@@ -249,6 +255,8 @@ Two GeoJSON sources are added on `style.load`:
 | `route-active` | Halo behind the focused leg |
 | `pin-dot` | Origin (green), destination (red), via (grey) |
 | `pin-user` | The device location (brand blue) |
+| `sketch-line-halo`, `sketch-line` | The contribute sketch: a white casing under a dashed brand-blue line joining the ordered stops along the BFF-routed street path (`POST /route-sketch`); the straight pin-to-pin connector is the fallback while the request is in flight or when a pair cannot be routed |
+| `pin-label` | The stop's list-position number on each placed sketch pin; a typed stop with no coordinates has no pin, so the numbers can skip |
 
 Leg geometry comes from the itinerary's encoded polyline
 (`decodePolyline`) or, when absent, a straight line between the leg endpoints.
@@ -272,8 +280,8 @@ carries the mode name in text, so colour is never the only signal.
 ### Camera fit and active leg
 
 `fit.kind` is `all` (every drawn alternative), `selected` (the selected
-itinerary) or `active-leg` (one leg). `updateMap()` runs `fitBounds()` with
-padding `top 64`, `right 48`, `bottom max(48, inset.bottom + 24)` and
+itinerary), `active-leg` (one leg) or `sketch` (the contribute stop pins). `updateMap()` runs `fitBounds()` with
+padding `top 64`, `right 48` (`80` in sketch mode, clear of the locate control), `bottom max(48, inset.bottom + 24)` and
 `left max(48, inset.left + 24)`, capped at zoom 16.5 with a 700 ms animation,
 and handles each nonce once.
 
@@ -333,6 +341,16 @@ Figtree is self-hosted as two variable `woff2` files under
 latin and loaded with `font-display: swap`; there is no render-blocking Google
 Fonts request. Map mode colours are data, not theme: they live in `map/modes.ts`
 and are mirrored as `--color-mode-*` tokens.
+
+`/contribute` keeps the blue palette but draws both flows with the same small
+set of form primitives (`apps/web/src/components/contribute/fields.tsx`): flat
+white cards with no shadow, grouped under a quiet card title, one brand-fill
+primary action with outline secondaries, and status feedback spoken as a word
+with a state dot rather than a pill. The groups are `role="group"` +
+`aria-labelledby` elements, not `fieldset`/`legend`, because a legend renders in
+the border line and notches the card edge. The add wizard and the correction
+form share those primitives, so their fields, actions and status lines stay in
+step.
 
 The app targets **WCAG 2.2 AA**:
 
@@ -403,11 +421,44 @@ dictionary but are not currently rendered by a component.
 
 ## Community route contribution
 
-`/contribute` is a rider-facing form backed by one pure builder,
-[`lib/community.ts`](../apps/web/src/lib/community.ts). It supports two kinds —
-a new route (`route-add`) and a correction to an existing one
-(`route-correction`) — for jeepney and UV Express, the road modes the inventory
-covers.
+`/contribute` supports two kinds — a new route (`route-add`) and a correction
+to an existing one (`route-correction`) — for jeepney and UV Express, the road
+modes the inventory covers. A new route goes through a three-step, map-first
+wizard; a correction keeps a single form.
+
+The new-route wizard:
+
+1. **Stops.** The rider searches the stop typeahead (biased to the last picked
+   stop), adds stops in travel order, and sees them immediately on the
+   persistent map: numbered pins, a green start and a red end, joined by a
+   dashed line that follows the streets the BFF routed (`POST /route-sketch`,
+   driving graph first, walking fallback), with the straight pin-to-pin
+   connector while the request is in flight or when a pair cannot be routed.
+   The line is still a sketch, not the official alignment — the sketch step
+   keeps the panel at the `half` detent on phones so the map stays visible. Stops can
+   be reordered or removed; a terminal the search cannot return can be typed,
+   and is then listed with an "unplaced" warning instead of a pin. The camera
+   fits the sketch through `mapActions.showSketch`.
+2. **Details.** Route code, name, endpoints (auto-filled from the first and
+   last stop until the rider edits them), via roads, operator, headways and
+   length.
+3. **Send.** Contributor handle, evidence URL, notes, the CC0 consent, the live
+   YAML preview and the issue/copy/download actions.
+
+The stepper's "Next" validates only the step being left; submitting validates
+the whole draft and jumps back to the first invalid step.
+[`lib/communityStops.ts`](../apps/web/src/lib/communityStops.ts) holds the pure
+stop-list and step helpers, so that behaviour is unit-tested without a DOM.
+
+**The payload is still names-only.** Coordinates and stop ids from the sketch
+never reach the registry row: the builder emits stop names, and the data build
+resolves them against OSM stops exactly as before. A stop the map could not
+place is still submitted by name and still reviewed; the map is a contribution
+aid, not a second data source.
+
+The pure builder is
+[`lib/community.ts`](../apps/web/src/lib/community.ts); it owns validation, the
+registry row and the GitHub issue URL shared by both flows.
 
 - `validateCommunityDraft()` returns machine-readable `{field, code}` errors
   (`required`, `format`, `range`, `licence`, `unchanged`); the screen maps codes

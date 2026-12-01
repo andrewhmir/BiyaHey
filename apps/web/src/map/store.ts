@@ -3,16 +3,20 @@
  * map and the screens, read through `useSyncExternalStore`.
  *
  * Screens call {@link mapActions} to describe what the map should show (home,
- * route options, one trip) and to report panel insets and loading;
- * `MapCanvas` renders it and writes interactions back. Camera re-fits are
- * nonce-based, so a state update cannot re-fit the map twice.
+ * route options, one trip, a contribution sketch) and to report panel insets
+ * and loading; `MapCanvas` renders it and writes interactions back. Camera
+ * re-fits are nonce-based, so a state update cannot re-fit the map twice.
  */
 import type { DataSource, ItineraryDto } from '@biyahey/shared';
 import { useSyncExternalStore } from 'react';
 import type { TripDraft } from '../lib/trip';
+import type { SketchPoint } from './sketch';
 
-/** What the map is showing: nothing yet, a set of route options, or one trip. */
-export type MapMode = 'home' | 'options' | 'detail';
+/**
+ * What the map is showing: nothing yet, a set of route options, one trip, or
+ * the ordered stops of a /contribute route sketch.
+ */
+export type MapMode = 'home' | 'options' | 'detail' | 'sketch';
 
 /** One map pin: where to place it, its label, and which role it plays. */
 export interface MapEndpoint {
@@ -20,10 +24,16 @@ export interface MapEndpoint {
   lon: number;
   label: string;
   kind: 'origin' | 'destination' | 'stop';
+  /**
+   * 1-based position of the stop in the /contribute sketch list. The map prints
+   * this number on the pin, so an unplaced stop in between leaves a gap instead
+   * of renumbering the pins against the list.
+   */
+  number?: number;
 }
 
-/** The framing a fit request asks for: every alternative, the selected one, or its active leg. */
-export type FitKind = 'all' | 'selected' | 'active-leg';
+/** The framing a fit request asks for: every alternative, the selected one, its active leg, or the sketch. */
+export type FitKind = 'all' | 'selected' | 'active-leg' | 'sketch';
 
 /** Everything the map and the panel coordinate through one snapshot. */
 export interface MapState {
@@ -33,6 +43,14 @@ export interface MapState {
   /** Emphasised leg in detail mode (live walkthrough / timeline focus). */
   activeLegIndex: number | null;
   endpoints: MapEndpoint[];
+  /** Ordered pins of the /contribute sketch; null outside sketch mode. */
+  sketch: MapEndpoint[] | null;
+  /**
+   * Street-following path for the sketch when the BFF routed the placed stops.
+   * `null` draws the straight pin-to-pin connector: the pre-routing fallback,
+   * and what a failed or still-in-flight sketch request shows.
+   */
+  sketchPath: SketchPoint[] | null;
   sources: DataSource[];
   userLocation: { lat: number; lon: number } | null;
   /** Bumped whenever the camera must re-fit; the map handles each nonce once. */
@@ -49,6 +67,8 @@ const INITIAL: MapState = {
   selectedId: null,
   activeLegIndex: null,
   endpoints: [],
+  sketch: null,
+  sketchPath: null,
   sources: [],
   userLocation: null,
   fit: { kind: 'all', nonce: 0 },
@@ -104,7 +124,7 @@ export function endpointsFromDraft(draft: TripDraft): MapEndpoint[] {
  * notify subscribers.
  */
 export const mapActions = {
-  /** Home: no route drawn, no pins. */
+  /** Home: no route drawn, no pins; clears any sketch. */
   reset(): void {
     set({ ...INITIAL, inset: state.inset, fit: state.fit });
   },
@@ -122,6 +142,8 @@ export const mapActions = {
       selectedId: options.itineraries[0]?.id ?? null,
       activeLegIndex: null,
       endpoints: options.endpoints,
+      sketch: null,
+      sketchPath: null,
       sources: options.sources,
     });
   },
@@ -148,8 +170,41 @@ export const mapActions = {
       selectedId: options.itinerary.id,
       activeLegIndex,
       endpoints: options.endpoints,
+      sketch: null,
+      sketchPath: null,
       sources: options.sources,
     });
+  },
+
+  /**
+   * Draw an ordered route sketch: pins 1..n and a dashed line, refit to it.
+   *
+   * `path` is the street-following shape the BFF routed; omitted or null while
+   * the request is in flight and after it fails, which keeps the pin-to-pin
+   * straight line as the honest fallback.
+   */
+  showSketch(endpoints: MapEndpoint[], path: SketchPoint[] | null = null): void {
+    set({
+      ...refit('sketch'),
+      mode: 'sketch',
+      itineraries: [],
+      selectedId: null,
+      activeLegIndex: null,
+      endpoints,
+      sketch: endpoints,
+      sketchPath: path,
+    });
+  },
+
+  /**
+   * Replace the sketch line with the routed street path, without touching the
+   * camera: the path always lies inside the pins the map already framed.
+   * Ignored outside sketch mode, so a late response cannot paint over another
+   * screen.
+   */
+  setSketchPath(path: SketchPoint[] | null): void {
+    if (state.mode !== 'sketch') return;
+    set({ sketchPath: path });
   },
 
   /** Emphasise one leg in detail mode (`null` clears it); ignored in other modes. */

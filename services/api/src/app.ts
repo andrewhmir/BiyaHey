@@ -5,6 +5,7 @@ import { registerErrorHandler } from './errors.js';
 import { registerFaresRoutes } from './routes/fares.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerPlanRoutes } from './routes/plan.js';
+import { registerRouteSketchRoutes } from './routes/route-sketch.js';
 import { registerSearchRoutes } from './routes/search.js';
 import { registerSourcesRoutes } from './routes/sources.js';
 import { httpJsonFetch } from './routing/http-json.js';
@@ -87,6 +88,8 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   registerSourcesRoutes(app, sources);
   registerFaresRoutes(app);
   registerSearchRoutes(app);
+  // Display-only street sketch for /contribute; no registry or curated data.
+  registerRouteSketchRoutes(app);
   // Pass the same registry `/sources` serves, so plan validation and provenance
   // rows always describe the active data directory.
   registerPlanRoutes(app, dataDir, sources);

@@ -250,6 +250,30 @@ export interface PlanResponse {
   sources: DataSource[];
 }
 
+/**
+ * Request body for `POST /route-sketch`: the ordered waypoints of a route
+ * draft (start, stops, end) whose shape the /contribute map draws.
+ *
+ * This is a display-only query. Nothing in it is submitted with a community
+ * route; the registry row keeps names only.
+ */
+export interface RouteSketchRequest {
+  /** 2–20 ordered waypoints; consecutive pairs are routed along the streets. */
+  points: PlanPlaceInput[];
+}
+
+/** Response body for `POST /route-sketch`. */
+export interface RouteSketchResponse {
+  /**
+   * Street-following path through the requested waypoints, in travel order.
+   *
+   * A pair the router cannot trace is joined by its two waypoints, so the
+   * sketch always stays connected. The PWA labels the whole line as a draft:
+   * it is an approximate street path, never the official route alignment.
+   */
+  path: PlanPlaceInput[];
+}
+
 /** A typeahead hit: a stop or a landmark/place. */
 export interface SearchResultDto {
   id: string;
