@@ -110,16 +110,22 @@ A verified row **must** carry the verification block; the schema enforces it.
 
 ## Submitting
 
-**In the app:** open `/contribute`. For a new route, a map-first wizard asks for
-the stop sequence first: search the app's stop typeahead, add the stops in
-travel order, and the map draws them as numbered pins with a green start, a red
-end and a dashed line between them while you work. The dashed line is a sketch
-of the order, not the road path. A terminal the stop search cannot return can
-still be typed; it is submitted by name, with a warning that the map could not
-place it. Then fill in the route details, add the evidence, and choose "Open a
-GitHub issue" (a structured issue body is prefilled) or "Download the YAML" to
-send it through another channel. A correction uses the same form as before,
-with blank fields meaning "unchanged".
+**In the app:** open `/contribute`. For a new route, the first step is the route
+as a picture — Start, the stops in travel order, End — and the map draws it
+while you work: numbered pins joined by a dashed line that follows the streets
+the router can trace. The dashed line is a sketch of the order, not the official
+alignment. Add a point three ways: search the app's stop typeahead, use the
+`Use "<query>"` row when the search cannot find the terminal, or drop a pin on
+the map and name it (the name is what gets submitted, with a warning that the pin
+is not a known stop). After the line, fill in the details, add the evidence, and
+choose "Open a GitHub issue" (a structured issue body is prefilled) or
+"Download the YAML" to send it through another channel.
+
+For a correction, the first step is finding the route: search the published
+route catalog by number, name or terminal and confirm the pick. The second step
+asks what is wrong — name and terminals, stops, roads, or service — and shows
+only those fields, each blank with the current value as a placeholder, so the
+patch contains only what you actually changed.
 
 The sketch's coordinates and stop ids never enter the submission: the registry
 row carries stop *names* only, and the data build resolves them against OSM

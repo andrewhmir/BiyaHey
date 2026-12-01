@@ -42,9 +42,9 @@ fills the panel. Navigating between screens never re-creates the map.
 
 | Detent | Height | Used by |
 |---|---|---|
-| `peek` | `35dvh`, min 232 px | Home |
-| `half` | `58dvh` | Route options, trip detail, live walkthrough, the contribute sketch step |
-| `full` | `92dvh` | Search, saved, data sources, contribute details/send and corrections |
+| `peek` | `35dvh`, min 232 px | Home, the contribute map reticle |
+| `half` | `58dvh` | Route options, trip detail, live walkthrough, the contribute line step |
+| `full` | `92dvh` | Search, saved, data sources, contribute details/send and the correction finder |
 
 A screen asks for its detent with `usePanelDetent(detent)`. The panel's first
 render derives the same detent from `window.location.pathname`
@@ -73,7 +73,7 @@ Home.
 | `/trip/:id/live` | Leg-by-leg walkthrough (no live tracking) | [`screens/Live.tsx`](../apps/web/src/screens/Live.tsx) | half |
 | `/saved` | Saved trips and 30-day recents, readable offline | [`screens/Saved.tsx`](../apps/web/src/screens/Saved.tsx) | full |
 | `/sources` | About data: provenance, licences, fare-matrix status | [`screens/AboutData.tsx`](../apps/web/src/screens/AboutData.tsx) | full |
-| `/contribute` | Community route contribution: a map-first wizard for a new route, a single form for a correction | [`screens/Contribute.tsx`](../apps/web/src/screens/Contribute.tsx) | half (sketch) / full |
+| `/contribute` | Community route contribution: a line-first flow for a new route, a find-first flow for a correction | [`screens/Contribute.tsx`](../apps/web/src/screens/Contribute.tsx) | peek (reticle) / half (line) / full |
 
 The shell is rendered by a parent route (`<Route element={<Layout />}>` with the
 screens as children), so all paths share one map, header and panel.
@@ -422,33 +422,53 @@ dictionary but are not currently rendered by a component.
 ## Community route contribution
 
 `/contribute` supports two kinds — a new route (`route-add`) and a correction
-to an existing one (`route-correction`) — for jeepney and UV Express, the road
-modes the inventory covers. A new route goes through a three-step, map-first
-wizard; a correction keeps a single form.
+to an existing one (`route-correction`) — for the road modes the registry
+accepts: jeepney, UV Express and bus. Each kind is a three-step flow, and both
+end on the same evidence step.
 
-The new-route wizard:
+**A new route** is the route as a picture, then the details:
 
-1. **Stops.** The rider searches the stop typeahead (biased to the last picked
-   stop), adds stops in travel order, and sees them immediately on the
-   persistent map: numbered pins, a green start and a red end, joined by a
-   dashed line that follows the streets the BFF routed (`POST /route-sketch`,
-   driving graph first, walking fallback), with the straight pin-to-pin
-   connector while the request is in flight or when a pair cannot be routed.
-   The line is still a sketch, not the official alignment — the sketch step
-   keeps the panel at the `half` detent on phones so the map stays visible. Stops can
-   be reordered or removed; a terminal the search cannot return can be typed,
-   and is then listed with an "unplaced" warning instead of a pin. The camera
-   fits the sketch through `mapActions.showSketch`.
-2. **Details.** Route code, name, endpoints (auto-filled from the first and
-   last stop until the rider edits them), via roads, operator, headways and
-   length.
-3. **Send.** Contributor handle, evidence URL, notes, the CC0 consent, the live
-   YAML preview and the issue/copy/download actions.
+1. **Route.** The rider sees Start, the stops in travel order, and End as one
+   ribbon, with a dashed `+ Add a stop` row that is never hidden behind a menu.
+   One composer for the open slot offers the stop typeahead (biased to the last
+   placed point), a `Use "<query>"` row so a terminal the search cannot return is
+   one tap away, and `Drop a pin on the map`. After the start the sheet asks for
+   the end next, because a two-terminal route is the common case; stops can be
+   added, reordered and removed at any point. The map draws the line as numbered
+   pins joined by a dashed path that follows the streets the BFF routed
+   (`POST /route-sketch`, driving graph first, walking fallback), falling back to
+   the straight pin-to-pin connector while the request is in flight or when a
+   pair cannot be routed. The line is still a sketch, not the official alignment,
+   and the step keeps the panel at the `half` detent so the map stays visible.
+2. **Details.** Route code, name, the terminals the line already fixed (shown,
+   not re-edited), via roads; operator, headways and length sit behind "more
+   details" because most riders do not know them.
+3. **Send.** A recap of the line, then contributor handle, evidence URL, notes,
+   the CC0 consent, the live YAML preview and the issue/copy/download actions.
+
+**A correction** starts by finding the route: `GET /routes` serves the build's
+route catalog (611 rows on the current build; 371 of them have a registry-valid
+route number), the rider searches it by number, name or terminal, and confirms
+the pick on a card before any field appears. Step two asks *what* is wrong —
+name and terminals, stops, roads, or service — and shows only the fields of the
+ticked categories. Every field starts blank with the route's current value as its
+placeholder, so the emitted `patch` contains only what actually changed. A
+catalog row without a registry-valid route number is listed but not selectable,
+with the reason spelled out and a link to the add flow.
+
+**Dropping a pin.** `Drop a pin on the map` drops the panel to `peek` and shows a
+fixed centre crosshair: the rider pans the map under it, which is more accurate
+on a phone than tapping under a thumb. The BFF reverse-geocodes the point
+(`GET /reverse-geocode`) into "nearest named place, area", and the rider confirms
+("Use this location") or cancels (Escape). A pin is not a known OSM stop: it is
+marked in the ribbon, its name is editable inline, and only that name travels —
+the coordinates stay in the browser.
 
 The stepper's "Next" validates only the step being left; submitting validates
 the whole draft and jumps back to the first invalid step.
 [`lib/communityStops.ts`](../apps/web/src/lib/communityStops.ts) holds the pure
-stop-list and step helpers, so that behaviour is unit-tested without a DOM.
+line and step helpers, and [`lib/routePicker.ts`](../apps/web/src/lib/routePicker.ts)
+the catalog search, so that behaviour is unit-tested without a DOM.
 
 **The payload is still names-only.** Coordinates and stop ids from the sketch
 never reach the registry row: the builder emits stop names, and the data build
@@ -466,7 +486,8 @@ registry row and the GitHub issue URL shared by both flows.
   uppercased and must be 2–8 characters (`A–Z`, `0–9`); evidence must be an
   `https://` URL; a new route needs both endpoints and at least two named stop
   landmarks; a correction must change at least one field; the CC0 consent is
-  required.
+  required. `clearFieldsForScopes()`/`changedScopes()` keep the correction's
+  category chips and the emitted patch in step.
 - `draftToSubmissionYaml()` renders the exact `pending` row that would go into
   `data/community/route-submissions.yaml`, with a suggested id
   `sub-YYYYMMDD-<code>-add|fix`. A correction emits a `patch` containing only

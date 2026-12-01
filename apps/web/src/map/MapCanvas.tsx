@@ -24,6 +24,7 @@ import type { Feature, FeatureCollection, LineString, Point } from 'geojson';
 import { useEffect, useRef, useState } from 'react';
 import { useCopy } from '../i18n';
 import { modeColorExpression } from './modes';
+import { PickOverlay } from './PickOverlay';
 import { sketchLine } from './sketch';
 import {
   getMapState,
@@ -408,6 +409,14 @@ export function MapCanvas() {
       }
     });
 
+    // Reticle picking: the crosshair is fixed, so every settle of the camera is
+    // a new candidate point. The overlay itself never moves the map.
+    map.on('moveend', () => {
+      if (!getMapState().pick.active) return;
+      const center = map.getCenter();
+      mapActions.setPickCenter({ lat: center.lat, lon: center.lng });
+    });
+
     // Hover highlighting is desktop-only and must never run per mousemove: a
     // pointer move fires 60-120x/s and queryRenderedFeatures is one of the most
     // expensive MapLibre calls. Coalesce into one query per animation frame and
@@ -444,6 +453,14 @@ export function MapCanvas() {
     updateMap(mapRef.current, state, lastFit);
   }, [ready, state]);
 
+  // Opening the reticle takes the camera as it stands: the screen only guesses a
+  // centre, and the first real one is whatever the map reports on activation.
+  useEffect(() => {
+    if (!ready || mapRef.current === null || !state.pick.active) return;
+    const center = mapRef.current.getCenter();
+    mapActions.setPickCenter({ lat: center.lat, lon: center.lng });
+  }, [ready, state.pick.active]);
+
   const locate = () => {
     const map = mapRef.current;
     if (map === null || !('geolocation' in navigator)) return;
@@ -467,6 +484,8 @@ export function MapCanvas() {
             owns the layout size and the container only fills it. */}
         <div ref={container} className="size-full bg-[#eceff1]" />
       </div>
+
+      <PickOverlay />
 
       <button
         type="button"

@@ -74,6 +74,17 @@ export interface MotisClient {
   /** Direct-only walking request; returns the raw `/api/v6/plan` payload. */
   walkRoute(query: MotisWalkQuery): Promise<unknown>;
   geocode(text: string): Promise<unknown>;
+  /**
+   * Nearest named map feature and the area containing a point.
+   *
+   * Used only to seed the editable terminal name on /contribute, so shape drift
+   * in the upstream payload resolves to nulls instead of an error; a transport
+   * failure still rejects, and the route maps that to the same nulls.
+   */
+  reverseGeocode(query: {
+    lat: number;
+    lon: number;
+  }): Promise<{ name: string | null; locality: string | null }>;
 }
 
 /** Constructor options for {@link createMotisClient}. */
@@ -127,6 +138,95 @@ async function safeText(response: ResponseLike): Promise<string> {
     return (await response.text()).trim().slice(0, MAX_DETAIL_LENGTH);
   } catch {
     return '';
+  }
+}
+
+/** The label a reverse-geocode answer contributes to a pinned point. */
+interface ReverseGeocodeLabel {
+  name: string | null;
+  locality: string | null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function asArray(value: unknown): unknown[] | undefined {
+  return Array.isArray(value) ? value : undefined;
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+/**
+ * The area that best labels a reverse-geocoded point.
+ *
+ * MOTIS marks the containing area with `default: true`. When a point sits near
+ * a boundary and no area is marked, the first city/municipality-level area
+ * (`adminLevel >= 8`) is still a useful terminal locality; a province or
+ * region would be too coarse to help the rider.
+ */
+function localityOf(feature: Record<string, unknown>): string | null {
+  const areas = asArray(feature.areas);
+  if (areas === undefined) {
+    return null;
+  }
+  let byAdminLevel: string | undefined;
+  for (const entry of areas) {
+    const area = asRecord(entry);
+    if (area === undefined) {
+      continue;
+    }
+    const name = asString(area.name);
+    if (name === undefined) {
+      continue;
+    }
+    if (area.default === true) {
+      return name;
+    }
+    if (byAdminLevel === undefined) {
+      const adminLevel = area.adminLevel;
+      if (typeof adminLevel === 'number' && Number.isFinite(adminLevel) && adminLevel >= 8) {
+        byAdminLevel = name;
+      }
+    }
+  }
+  return byAdminLevel ?? null;
+}
+
+/**
+ * Parse the `/api/v1/reverse-geocode` feature array without throwing.
+ *
+ * An empty result is a legitimate answer (the point may be in open water or
+ * unlabelled land), and the upstream shape is not guaranteed by a schema, so
+ * every missing layer degrades to a null label. The first feature that carries
+ * a name is the nearest label MOTIS can offer; later features are only weaker
+ * fallbacks.
+ */
+function parseReverseGeocode(raw: unknown): ReverseGeocodeLabel {
+  try {
+    if (!Array.isArray(raw)) {
+      return { name: null, locality: null };
+    }
+    for (const entry of raw) {
+      const feature = asRecord(entry);
+      if (feature === undefined) {
+        continue;
+      }
+      const name = asString(feature.name);
+      if (name === undefined) {
+        continue;
+      }
+      return { name, locality: localityOf(feature) };
+    }
+    return { name: null, locality: null };
+  } catch {
+    // A payload whose property access throws is still a data problem: the
+    // caller must keep its null-label fallback instead of surfacing a 500.
+    return { name: null, locality: null };
   }
 }
 
@@ -259,6 +359,15 @@ export function createMotisClient(options: MotisClientOptions): MotisClient {
     walkRoute,
     geocode(text) {
       return requestJson('/api/v1/geocode', { text });
+    },
+    async reverseGeocode(query) {
+      // MOTIS 2.11.4 reads the position as one `place=<lat>,<lon>` parameter;
+      // `?lat=&lon=` is a 400 there. `requestJson` URL-encodes the value, which
+      // keeps the comma safe even if a reverse proxy is strict about it.
+      const raw = await requestJson('/api/v1/reverse-geocode', {
+        place: `${query.lat},${query.lon}`,
+      });
+      return parseReverseGeocode(raw);
     },
   };
 }

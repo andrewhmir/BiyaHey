@@ -13,7 +13,7 @@ import type { LegDto } from '@biyahey/shared';
 /** What the rider is sending: a brand-new route, or a fix to an existing one. */
 export type CommunityKind = 'route-add' | 'route-correction';
 /** The two vehicle modes a community submission may describe. */
-export type CommunityMode = 'jeepney' | 'uv-express';
+export type CommunityMode = 'jeepney' | 'uv-express' | 'bus';
 
 /** Machine-readable draft error; the screen maps codes to localized copy. */
 export type DraftErrorCode = 'required' | 'format' | 'range' | 'licence' | 'unchanged';
@@ -157,6 +157,78 @@ export function validateCommunityDraft(draft: CommunityDraft): CommunityDraftErr
   validateNumber(errors, 'typicalLengthKm', draft.typicalLengthKm, 'decimal');
 
   return errors;
+}
+
+/**
+ * The groups of fields a rider can tick to correct.
+ *
+ * A correction starts by picking an existing route and then choosing which
+ * parts of it are wrong; the screen clears the fields of every un-ticked group
+ * so the builder's "blank means unchanged" rule keeps the rest of the row.
+ */
+export type CorrectionScope = 'name' | 'landmarks' | 'via' | 'service';
+
+/** The scopes in display order; matches the order `changedScopes` reports. */
+export const CORRECTION_SCOPES: readonly CorrectionScope[] = [
+  'name',
+  'landmarks',
+  'via',
+  'service',
+];
+
+/**
+ * Blank exactly the fields of the scopes the rider removed.
+ *
+ * `name` owns the route name *and* both endpoints, because the two are the
+ * same published identity in the registry row. Nothing outside the removed
+ * scopes is touched, so the untouched fields keep travelling to the payload as
+ * "leave unchanged".
+ */
+export function clearFieldsForScopes(
+  draft: CommunityDraft,
+  removed: readonly CorrectionScope[],
+): CommunityDraft {
+  const drop = new Set(removed);
+  return {
+    ...draft,
+    ...(drop.has('name') ? { name: '', endpoints: ['', ''] as [string, string] } : {}),
+    ...(drop.has('landmarks') ? { stopLandmarks: [] } : {}),
+    ...(drop.has('via') ? { viaRoads: [] } : {}),
+    ...(drop.has('service')
+      ? {
+          headwayPeakMin: null,
+          headwayOffpeakMin: null,
+          typicalLengthKm: null,
+          operator: null,
+        }
+      : {}),
+  };
+}
+
+/**
+ * The inverse of `clearFieldsForScopes`: the scopes whose fields currently
+ * hold a value, in `CORRECTION_SCOPES` order.
+ *
+ * The screen uses this to preselect the groups a rider has already filled, so
+ * ticking one and submitting cannot accidentally claim a change the draft does
+ * not actually carry.
+ */
+export function changedScopes(draft: CommunityDraft): CorrectionScope[] {
+  const scopes: CorrectionScope[] = [];
+  if (!blank(draft.name) || draft.endpoints.some((endpoint) => !blank(endpoint))) {
+    scopes.push('name');
+  }
+  if (cleanList(draft.stopLandmarks).length > 0) scopes.push('landmarks');
+  if (cleanList(draft.viaRoads).length > 0) scopes.push('via');
+  if (
+    draft.headwayPeakMin !== null ||
+    draft.headwayOffpeakMin !== null ||
+    draft.typicalLengthKm !== null ||
+    (draft.operator !== null && !blank(draft.operator))
+  ) {
+    scopes.push('service');
+  }
+  return scopes;
 }
 
 /** Normalize a draft into the exact values the YAML uses. */

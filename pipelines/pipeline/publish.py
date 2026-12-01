@@ -143,6 +143,7 @@ from .manifest import (
 )
 from .osm_routes import read_route_relations
 from .regions import regional_counts
+from .route_index import ROUTE_INDEX_FILENAME, route_index_rows, write_route_index
 
 __all__ = [
     "COVERAGE_REGIONAL_FILENAME",
@@ -640,6 +641,10 @@ def run_stage_publish(
         extra_tables=fare_tables,
         wiki_inventory_attribution=WIKI_INVENTORY_ATTRIBUTION,
     )
+    # The PWA's route picker cannot read the zip (no browser or BFF zip
+    # dependency), so the same build also writes the flat catalog `GET /routes`
+    # serves. Additive: the manifest, the report and the zip bytes are unchanged.
+    write_route_index(out_dir / ROUTE_INDEX_FILENAME, route_index_rows(feed.routes))
 
     manifest = build_manifest(
         [zip_path],

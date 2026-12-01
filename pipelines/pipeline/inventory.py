@@ -85,6 +85,7 @@ from .gtfs import (
 __all__ = [
     "MODE_JEEPNEY",
     "MODE_UV_EXPRESS",
+    "MODE_BUS",
     "InventoryRoute",
     "TerminalNotMappedError",
     "load_inventory",
@@ -96,7 +97,11 @@ __all__ = [
 #: Curated vehicle families and the route-id prefix each one contributes.
 MODE_JEEPNEY = "jeepney"
 MODE_UV_EXPRESS = "uv-express"
-MODE_PREFIX: Dict[str, str] = {MODE_JEEPNEY: "jeep", MODE_UV_EXPRESS: "uv"}
+#: City buses. Added so a rider can correct or add a bus route the app already
+#: serves: the GTFS feed is bus-heavy, and the correction picker would otherwise
+#: list only the 32 jeepney/UV routes in it.
+MODE_BUS = "bus"
+MODE_PREFIX: Dict[str, str] = {MODE_JEEPNEY: "jeep", MODE_UV_EXPRESS: "uv", MODE_BUS: "bus"}
 
 #: GTFS route_type for both curated families. 3 is "bus": a jeepney and a UV
 #: Express van are road PUVs, and it is the type the GTFS builder already has

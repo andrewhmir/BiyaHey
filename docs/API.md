@@ -428,6 +428,75 @@ two waypoints, so the response is always a connected path and the wizard stays
 usable. Unlike `POST /plan`, this endpoint does not answer `5xx` for a routing
 failure, because the sketch is decorative. `/route-sketch` is not cached.
 
+## `GET /routes`
+
+The contribution route catalog: every route the app serves that a rider can
+correct, as one JSON list. The build writes it beside the feed
+(`<data>/build/route-index.json`, emitted by `pipelines/pipeline/route_index.py`)
+because the browser cannot read `gtfs.zip` and the BFF carries no zip
+dependency. `/contribute`'s correction finder searches it in memory, so the
+endpoint is called once per visit.
+
+```bash
+curl -fsS http://localhost:8787/routes | head -c 300
+```
+
+`200 OK`:
+
+```json
+{
+  "routes": [
+    {
+      "routeId": "jeep-t2114",
+      "code": "T2114",
+      "name": "Almar–Ever Gotesco",
+      "mode": "jeepney",
+      "endpoints": ["Almar", "Ever Gotesco"]
+    }
+  ]
+}
+```
+
+`routes` is ordered by `routeId`. `mode` is `jeepney`, `uv-express` or `bus`
+— the registry's vehicle families; rail, ferry and tricycle rows are not in the
+catalog because a correction cannot target them. `endpoints` is the published
+long name split at its terminal separator, or `null` when the name does not
+follow that form; it is a display aid and is never submitted.
+
+The endpoint never fails for data reasons: a deployment whose build predates the
+catalog (or a dev box with no `data/build`) answers `200 {"routes": []}`, and the
+picker explains that state. Responses are served with
+`cache-control: public, max-age=60, stale-while-revalidate=300` and a weak
+`ETag`, like `/sources`; an `If-None-Match` hit is `304`.
+
+## `GET /reverse-geocode`
+
+The label for a point a rider dropped on the map. `/contribute` keeps a fixed
+crosshair and pans the map under it, then asks this endpoint what is there so the
+pin has a name the rider can keep or edit. The name is a *suggestion* from the
+nearest named map feature; it is not an OSM stop identity.
+
+```bash
+curl -fsS 'http://localhost:8787/reverse-geocode?lat=14.5982&lon=120.9821'
+```
+
+Query: `lat` and `lon`, required, finite and in range (`lat` −90…90, `lon`
+−180…180). Anything else is `400 INVALID_BODY`.
+
+`200 OK`:
+
+```json
+{ "lat": 14.5982, "lon": 120.9821, "name": "Security Bank", "locality": "Quiapo" }
+```
+
+`lat`/`lon` echo the requested coordinates (not the feature's). `name` is the
+nearest named feature and `locality` the default area it sits in; either is
+`null` when the geocoder knows nothing. Like `/route-sketch`, this endpoint does
+not answer `5xx` for an upstream failure — a dead or empty MOTIS yields
+`{"name": null, "locality": null}` and the screen shows the raw coordinates. The
+response depends only on the query string, so it is cacheable for a minute
+(`cache-control: public, max-age=60`).
+
 ## `POST /fares/quote`
 
 Prices one leg with the shared 2026 fare engine and adds the staleness verdict.

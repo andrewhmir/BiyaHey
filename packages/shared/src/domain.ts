@@ -322,6 +322,57 @@ export interface SearchResponse {
 }
 
 /**
+ * One row of the contribution route catalog: the routes a rider can pick when
+ * correcting an existing route.
+ *
+ * The catalog is derived from the published GTFS feed (`data/build/route-index.json`)
+ * and exists because the feed itself ships as a zip no browser can read. It is
+ * display-only: nothing in it is submitted with a correction, and it carries no
+ * coordinates. `/contribute` uses it to let the rider find the route by number,
+ * name or terminal instead of typing a route code from memory.
+ */
+export interface RouteIndexEntryDto {
+  /** GTFS route id, e.g. `jeep-t2114`; stable, but never submitted. */
+  routeId: string;
+  /** Published short name, verbatim (`T2114`, `C85`, or a whole route name). */
+  code: string;
+  /** Published long name, verbatim. */
+  name: string;
+  /** The registry vehicle family this route can be corrected as. */
+  mode: 'jeepney' | 'uv-express' | 'bus';
+  /**
+   * The two terminals parsed out of `name`, in published order, or `null` when
+   * the name does not follow the published `<a> - <b>` form. A display aid.
+   */
+  endpoints: [string, string] | null;
+}
+
+/** Response body for `GET /routes`. */
+export interface RouteIndexResponse {
+  /**
+   * Supported road-PUV routes in route-id order. Empty (never an error) when the
+   * build has no catalog yet, so the screen can explain instead of breaking.
+   */
+  routes: RouteIndexEntryDto[];
+}
+
+/**
+ * A point the rider placed by hand on the map, labelled by reverse geocoding.
+ *
+ * `name` is a *suggestion* from the nearest named map feature, never an OSM stop
+ * identity: the rider edits it to whatever the terminal is called, and only that
+ * name travels in the submission.
+ */
+export interface PinnedPlaceDto {
+  lat: number;
+  lon: number;
+  /** Nearest named feature, e.g. `Security Bank`; `null` when none was found. */
+  name: string | null;
+  /** The area the point falls in, e.g. `Quiapo`; `null` when unknown. */
+  locality: string | null;
+}
+
+/**
  * Response body for `GET /fares/status` (spec §8.3's staleness rule).
  *
  * The PWA's About-data/fare footer can show whether the matrix is older than

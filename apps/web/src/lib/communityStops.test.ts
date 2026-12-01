@@ -1,24 +1,31 @@
-import type { SearchResultDto } from '@biyahey/shared';
+import type { PinnedPlaceDto, SearchResultDto } from '@biyahey/shared';
 import { describe, expect, it } from 'vitest';
-import { validateCommunityDraft, type CommunityDraft, type CommunityDraftError } from './community';
+import type { CommunityDraft } from './community';
 import {
+  EMPTY_LINE,
   MAX_COMMUNITY_STOPS,
-  addStop,
+  appendStop,
   canOpenStep,
-  endpointAutofill,
-  endpointsFromStops,
+  clearSlot,
+  contributeSteps,
   fieldStep,
+  firstEmptySlot,
   firstInvalidStep,
-  isStepClean,
-  moveStop,
-  removeStop,
-  sameEndpoints,
-  sketchEndpoints,
+  isDuplicateStop,
+  lineComplete,
+  lineStops,
+  lineToLandmarks,
+  lineToSketchPins,
+  moveStopAt,
+  placeAt,
+  removeStopAt,
+  slotStop,
   stepErrors,
   stopFromName,
+  stopFromPin,
   stopFromSearch,
-  stopsToLandmarks,
   type DraftStop,
+  type RouteLine,
 } from './communityStops';
 
 function searchResult(overrides: Partial<SearchResultDto> = {}): SearchResultDto {
@@ -35,12 +42,20 @@ function searchResult(overrides: Partial<SearchResultDto> = {}): SearchResultDto
   };
 }
 
+function pin(overrides: Partial<PinnedPlaceDto> = {}): PinnedPlaceDto {
+  return { lat: 14.5995, lon: 120.9842, name: 'Quiapo Church', locality: 'Quiapo', ...overrides };
+}
+
 function placed(id: string, name: string, lat = 14.6, lon = 121): DraftStop {
   return { id, name, label: name, lat, lon };
 }
 
 function unplaced(name: string): DraftStop {
   return { id: '', name, label: name, lat: null, lon: null };
+}
+
+function line(overrides: Partial<RouteLine> = {}): RouteLine {
+  return { ...EMPTY_LINE, ...overrides };
 }
 
 function addDraft(overrides: Partial<CommunityDraft> = {}): CommunityDraft {
@@ -64,12 +79,30 @@ function addDraft(overrides: Partial<CommunityDraft> = {}): CommunityDraft {
   };
 }
 
-function fields(errors: CommunityDraftError[]): string[] {
-  return errors.map((error) => error.field);
+function correctionDraft(overrides: Partial<CommunityDraft> = {}): CommunityDraft {
+  return {
+    ...addDraft(),
+    kind: 'route-correction',
+    code: 'T101',
+    name: 'Bagong Silang - Novaliches via Quirino Highway (corrected)',
+    evidenceUrl: 'https://example.org/operator-notice/t101',
+    ...overrides,
+  };
 }
 
-describe('stopFromSearch / stopFromName', () => {
-  it('copies the search hit name, id, label and coordinates', () => {
+/** A correction carrying no changes at all, for the `fields/unchanged` path. */
+function unchangedCorrection(): CommunityDraft {
+  return correctionDraft({
+    name: '',
+    endpoints: ['', ''],
+    viaRoads: [],
+    stopLandmarks: [],
+    operator: null,
+  });
+}
+
+describe('stopFromSearch', () => {
+  it('copies the search hit id, name, label and coordinates', () => {
     expect(stopFromSearch(searchResult())).toEqual({
       id: 'stop-cubao',
       name: 'Cubao',
@@ -80,12 +113,12 @@ describe('stopFromSearch / stopFromName', () => {
   });
 
   it('falls back to the name as the label when search gives no locality', () => {
-    const stop = stopFromSearch(searchResult({ label: 'Cubao' }));
-
-    expect(stop.label).toBe('Cubao');
+    expect(stopFromSearch(searchResult({ label: 'Cubao' })).label).toBe('Cubao');
   });
+});
 
-  it('builds an unplaced stop from a typed name, trimmed', () => {
+describe('stopFromName', () => {
+  it('builds an unplaced stop from a trimmed typed name', () => {
     expect(stopFromName('  Bagong Silang  ')).toEqual({
       id: '',
       name: 'Bagong Silang',
@@ -101,304 +134,311 @@ describe('stopFromSearch / stopFromName', () => {
   });
 });
 
-describe('addStop', () => {
-  it('appends a stop and reports the addition', () => {
-    const result = addStop([placed('a', 'Cubao')], placed('b', 'Monumento'));
-
-    expect(result.added).toBe(true);
-    expect(result.stops.map((stop) => stop.name)).toEqual(['Cubao', 'Monumento']);
+describe('stopFromPin', () => {
+  it('stopFromPin names the point from the suggestion and falls back to coordinates', () => {
+    expect(stopFromPin(pin({ locality: null }))).toEqual({
+      id: '',
+      name: 'Quiapo Church',
+      label: 'Quiapo Church',
+      lat: 14.5995,
+      lon: 120.9842,
+    });
+    const fallback = stopFromPin(pin({ name: null, locality: null }));
+    expect(fallback.name).toBe('Pin 14.5995, 120.9842');
+    expect(fallback.label).toBe('Pin 14.5995, 120.9842');
   });
 
-  it('deduplicates by stop id', () => {
-    const existing = [placed('stop-cubao', 'Cubao')];
-    const result = addStop(existing, placed('stop-cubao', 'Cubao (other label)'));
-
-    expect(result.added).toBe(false);
-    expect(result.stops).toHaveLength(1);
-  });
-
-  it('deduplicates by folded name when a typed name repeats a picked stop', () => {
-    const existing = [placed('stop-cubao', 'Cubao')];
-    const result = addStop(existing, unplaced('  cubao '));
-
-    expect(result.added).toBe(false);
-    expect(result.stops).toHaveLength(1);
-  });
-
-  it('allows two different OSM stops that happen to share a name', () => {
-    const existing = [placed('stop-cubao-1', 'Cubao')];
-    const result = addStop(existing, placed('stop-cubao-2', 'Cubao', 14.63, 121.04));
-
-    expect(result.added).toBe(true);
-    expect(result.stops.map((stop) => stop.id)).toEqual(['stop-cubao-1', 'stop-cubao-2']);
-  });
-
-  it('stops at the maximum number of stops', () => {
-    const full: DraftStop[] = Array.from({ length: MAX_COMMUNITY_STOPS }, (_entry, index) =>
-      placed(`stop-${index}`, `Stop ${index}`),
-    );
-
-    const result = addStop(full, placed('one-more', 'One more'));
-
-    expect(result.added).toBe(false);
-    expect(result.stops).toHaveLength(MAX_COMMUNITY_STOPS);
+  it('stopFromPin appends the locality to the label', () => {
+    expect(stopFromPin(pin()).label).toBe('Quiapo Church, Quiapo');
+    expect(stopFromPin(pin({ name: null })).label).toBe('Pin 14.5995, 120.9842, Quiapo');
   });
 });
 
-describe('removeStop / moveStop', () => {
-  it('removes one stop by index and leaves the rest in order', () => {
-    const stops = [placed('a', 'A'), placed('b', 'B'), placed('c', 'C')];
+describe('slotStop', () => {
+  it('reads the stop in the addressed slot', () => {
+    const target = line({
+      start: placed('a', 'A'),
+      stops: [placed('b', 'B')],
+      end: placed('c', 'C'),
+    });
 
-    expect(removeStop(stops, 1).map((stop) => stop.name)).toEqual(['A', 'C']);
-  });
-
-  it('ignores an out-of-range removal', () => {
-    const stops = [placed('a', 'A')];
-
-    expect(removeStop(stops, 5)).toBe(stops);
-  });
-
-  it('moves a stop up and down', () => {
-    const stops = [placed('a', 'A'), placed('b', 'B'), placed('c', 'C')];
-
-    expect(moveStop(stops, 2, -1).map((stop) => stop.name)).toEqual(['A', 'C', 'B']);
-    expect(moveStop(stops, 0, 1).map((stop) => stop.name)).toEqual(['B', 'A', 'C']);
-  });
-
-  it('clamps a move at both edges', () => {
-    const stops = [placed('a', 'A'), placed('b', 'B')];
-
-    expect(moveStop(stops, 0, -1)).toBe(stops);
-    expect(moveStop(stops, 1, 1)).toBe(stops);
+    expect(slotStop(target, { kind: 'start' })?.name).toBe('A');
+    expect(slotStop(target, { kind: 'stop', index: 0 })?.name).toBe('B');
+    expect(slotStop(target, { kind: 'end' })?.name).toBe('C');
+    expect(slotStop(target, { kind: 'stop', index: 9 })).toBeNull();
   });
 });
 
-describe('stopsToLandmarks / endpointsFromStops / sameEndpoints', () => {
-  it('keeps every stop name in travel order', () => {
-    expect(stopsToLandmarks([placed('a', 'A'), unplaced('B'), placed('c', 'C')])).toEqual([
+describe('placeAt', () => {
+  it('places start and end independently of intermediate stops', () => {
+    const originOnly = placeAt(EMPTY_LINE, { kind: 'start' }, placed('a', 'A'));
+
+    expect(originOnly.start?.name).toBe('A');
+    expect(originOnly.end).toBeNull();
+    expect(originOnly.stops).toEqual([]);
+
+    const withMiddle = placeAt(originOnly, { kind: 'stop', index: 0 }, placed('m', 'M'));
+    expect(lineToLandmarks(withMiddle)).toEqual(['A', 'M']);
+
+    const complete = placeAt(withMiddle, { kind: 'end' }, placed('z', 'Z'));
+    expect(complete.start?.name).toBe('A');
+    expect(complete.stops.map((stop) => stop.name)).toEqual(['M']);
+    expect(complete.end?.name).toBe('Z');
+
+    const replaced = placeAt(complete, { kind: 'start' }, placed('b', 'B'));
+    expect(replaced.start?.name).toBe('B');
+    expect(replaced.end?.name).toBe('Z');
+    expect(replaced.stops.map((stop) => stop.name)).toEqual(['M']);
+  });
+
+  it('appends when placeAt gets an out-of-range stop index', () => {
+    const base = line({ start: placed('a', 'A'), stops: [placed('b', 'B')] });
+
+    expect(
+      placeAt(base, { kind: 'stop', index: 7 }, placed('c', 'C')).stops.map((stop) => stop.name),
+    ).toEqual(['B', 'C']);
+    expect(
+      placeAt(base, { kind: 'stop', index: 1 }, placed('d', 'D')).stops.map((stop) => stop.name),
+    ).toEqual(['B', 'D']);
+  });
+});
+
+describe('clearSlot', () => {
+  it('clears one slot without touching the others', () => {
+    const target = line({
+      start: placed('a', 'A'),
+      stops: [placed('b', 'B'), placed('c', 'C')],
+      end: placed('d', 'D'),
+    });
+
+    const clearedStart = clearSlot(target, { kind: 'start' });
+    expect(clearedStart.start).toBeNull();
+    expect(clearedStart.stops.map((stop) => stop.name)).toEqual(['B', 'C']);
+    expect(clearedStart.end?.name).toBe('D');
+
+    const clearedStop = clearSlot(target, { kind: 'stop', index: 0 });
+    expect(clearedStop.stops.map((stop) => stop.name)).toEqual(['C']);
+    expect(clearedStop.start?.name).toBe('A');
+
+    expect(clearSlot(target, { kind: 'end' }).end).toBeNull();
+    expect(clearSlot(target, { kind: 'stop', index: 9 })).toBe(target);
+  });
+});
+
+describe('appendStop', () => {
+  it('appends an intermediate stop until the line is full', () => {
+    const built = appendStop(EMPTY_LINE, placed('a', 'A'));
+    expect(built.stops.map((stop) => stop.name)).toEqual(['A']);
+
+    const full = line({
+      stops: Array.from({ length: MAX_COMMUNITY_STOPS }, (_entry, index) =>
+        placed(`stop-${index}`, `Stop ${index}`),
+      ),
+    });
+    expect(appendStop(full, placed('extra', 'Extra'))).toBe(full);
+  });
+});
+
+describe('removeStopAt / moveStopAt', () => {
+  it('removes one intermediate stop and ignores an out-of-range index', () => {
+    const target = line({ stops: [placed('a', 'A'), placed('b', 'B'), placed('c', 'C')] });
+
+    expect(removeStopAt(target, 1).stops.map((stop) => stop.name)).toEqual(['A', 'C']);
+    expect(removeStopAt(target, 9)).toBe(target);
+  });
+
+  it('moves an intermediate stop by one position and clamps at the edges', () => {
+    const target = line({ stops: [placed('a', 'A'), placed('b', 'B'), placed('c', 'C')] });
+
+    expect(moveStopAt(target, 2, -1).stops.map((stop) => stop.name)).toEqual(['A', 'C', 'B']);
+    expect(moveStopAt(target, 0, 1).stops.map((stop) => stop.name)).toEqual(['B', 'A', 'C']);
+    expect(moveStopAt(target, 0, -1)).toBe(target);
+    expect(moveStopAt(target, 2, 1)).toBe(target);
+  });
+});
+
+describe('lineStops / lineToLandmarks', () => {
+  it('lists only the placed stops in travel order', () => {
+    const target = line({
+      start: null,
+      stops: [placed('m', 'M'), unplaced('N')],
+      end: placed('z', 'Z'),
+    });
+
+    expect(lineStops(target).map((stop) => stop.name)).toEqual(['M', 'N', 'Z']);
+    expect(lineStops(EMPTY_LINE)).toEqual([]);
+  });
+
+  it('keeps travel order in landmarks: start, stops, end', () => {
+    const target = line({
+      start: placed('a', 'A'),
+      stops: [unplaced('M1'), placed('b', 'B')],
+      end: placed('z', 'Z'),
+    });
+
+    expect(lineToLandmarks(target)).toEqual(['A', 'M1', 'B', 'Z']);
+    expect(lineToLandmarks(line({ start: placed('a', 'A'), end: placed('z', 'Z') }))).toEqual([
       'A',
-      'B',
-      'C',
+      'Z',
     ]);
-  });
-
-  it('has no endpoints with fewer than two stops', () => {
-    expect(endpointsFromStops([])).toBeNull();
-    expect(endpointsFromStops([placed('a', 'A')])).toBeNull();
-  });
-
-  it('uses the first and last stop names as endpoints', () => {
-    expect(endpointsFromStops([placed('a', 'A'), unplaced('B'), placed('c', 'C')])).toEqual([
-      'A',
-      'C',
-    ]);
-  });
-
-  it('compares endpoints ignoring surrounding whitespace', () => {
-    expect(sameEndpoints(['A', 'B'], [' A ', 'B'])).toBe(true);
-    expect(sameEndpoints(['A', 'B'], ['A', 'C'])).toBe(false);
-    expect(sameEndpoints(['A', 'B'], null)).toBe(false);
   });
 });
 
-describe('sketchEndpoints', () => {
-  it('returns placed stops in list order with origin / stop / destination kinds', () => {
-    const points = sketchEndpoints([
-      placed('a', 'Cubao', 14.61, 121.05),
-      placed('b', 'Monumento', 14.65, 120.98),
-      placed('c', 'Balintawak', 14.66, 121.0),
-    ]);
+describe('lineToSketchPins', () => {
+  it('numbers sketch pins by position and skips unplaced stops', () => {
+    const target = line({
+      start: placed('a', 'Cubao', 14.61, 121.05),
+      stops: [unplaced('Bagong Silang'), placed('b', 'Monumento', 14.65, 120.98)],
+      end: placed('z', 'Balintawak', 14.66, 121.0),
+    });
 
-    expect(points).toEqual([
+    expect(lineToSketchPins(target)).toEqual([
       { lat: 14.61, lon: 121.05, label: 'Cubao', kind: 'origin', number: 1 },
-      { lat: 14.65, lon: 120.98, label: 'Monumento', kind: 'stop', number: 2 },
-      { lat: 14.66, lon: 121.0, label: 'Balintawak', kind: 'destination', number: 3 },
+      { lat: 14.65, lon: 120.98, label: 'Monumento', kind: 'stop', number: 3 },
+      { lat: 14.66, lon: 121.0, label: 'Balintawak', kind: 'destination', number: 4 },
     ]);
   });
 
-  it('skips typed stops with no coordinates', () => {
-    const points = sketchEndpoints([
-      placed('a', 'Cubao'),
-      unplaced('Bagong Silang'),
-      placed('c', 'Monumento'),
+  it('makes a lone placed stop the origin', () => {
+    expect(lineToSketchPins(line({ start: placed('a', 'Cubao') }))).toEqual([
+      { lat: 14.6, lon: 121, label: 'Cubao', kind: 'origin', number: 1 },
     ]);
-
-    expect(points.map((point) => point.label)).toEqual(['Cubao', 'Monumento']);
-    expect(points[0]?.kind).toBe('origin');
-    expect(points[1]?.kind).toBe('destination');
-    // Numbers keep the list position so the map cannot say "1" for list row 2.
-    expect(points.map((point) => point.number)).toEqual([1, 3]);
   });
+});
 
-  it('leaves the destination pin off when the last stop is unplaced', () => {
-    const points = sketchEndpoints([
-      placed('a', 'Cubao'),
-      placed('b', 'Monumento'),
-      unplaced('Bagong Silang'),
-    ]);
+describe('lineComplete', () => {
+  it('requires both terminals to call a line complete', () => {
+    expect(lineComplete(EMPTY_LINE)).toBe(false);
+    expect(lineComplete(line({ start: placed('a', 'A') }))).toBe(false);
+    expect(lineComplete(line({ end: placed('z', 'Z') }))).toBe(false);
+    expect(lineComplete(line({ start: placed('a', 'A'), end: placed('z', 'Z') }))).toBe(true);
+  });
+});
 
-    expect(points.map((point) => point.kind)).toEqual(['origin', 'stop']);
-    expect(points.map((point) => point.number)).toEqual([1, 2]);
+describe('firstEmptySlot', () => {
+  it('offers the start, then the end, then an appended stop', () => {
+    expect(firstEmptySlot(EMPTY_LINE)).toEqual({ kind: 'start' });
+    expect(firstEmptySlot(line({ start: placed('a', 'A') }))).toEqual({ kind: 'end' });
+    expect(firstEmptySlot(line({ start: placed('a', 'A'), end: placed('z', 'Z') }))).toEqual({
+      kind: 'stop',
+      index: 0,
+    });
+    expect(
+      firstEmptySlot(
+        line({ start: placed('a', 'A'), stops: [placed('b', 'B')], end: placed('z', 'Z') }),
+      ),
+    ).toEqual({ kind: 'stop', index: 1 });
+  });
+});
+
+describe('isDuplicateStop', () => {
+  it('isDuplicateStop only treats a typed name as duplicate of a typed stop', () => {
+    const target = line({
+      start: placed('stop-cubao', 'Cubao'),
+      stops: [unplaced('Bagong Silang')],
+      end: placed('stop-monumento', 'Monumento'),
+    });
+
+    // Two distinct OSM stops may share a name; only the same non-empty id matches.
+    expect(isDuplicateStop(target, placed('stop-cubao-2', 'Cubao'))).toBe(false);
+    expect(isDuplicateStop(target, placed('stop-cubao', 'Other label'))).toBe(true);
+    // A typed name has no id, so it is compared to every stop by folded name.
+    expect(isDuplicateStop(target, unplaced('  cubao '))).toBe(true);
+    expect(isDuplicateStop(target, unplaced(' bagong   silang '))).toBe(true);
+    expect(isDuplicateStop(target, unplaced('Novaliches'))).toBe(false);
+  });
+});
+
+describe('contributeSteps', () => {
+  it('corrective steps are find/fix/send and additive steps are sketch/details/send', () => {
+    expect(contributeSteps('route-add')).toEqual(['sketch', 'details', 'send']);
+    expect(contributeSteps('route-correction')).toEqual(['find', 'fix', 'send']);
   });
 });
 
 describe('fieldStep', () => {
-  it('routes stop landmarks to the sketch step', () => {
-    expect(fieldStep('stopLandmarks')).toBe('sketch');
-  });
+  it('routes each field to the step that owns it for both submission kinds', () => {
+    expect(fieldStep('route-add', 'stopLandmarks')).toBe('sketch');
+    expect(fieldStep('route-correction', 'stopLandmarks')).toBe('fix');
 
-  it('routes route details to the details step', () => {
     for (const field of [
-      'code',
       'name',
       'endpoints',
       'viaRoads',
-      'operator',
       'headwayPeakMin',
       'headwayOffpeakMin',
       'typicalLengthKm',
+      'operator',
+      'code',
+      'mode',
       'fields',
     ]) {
-      expect(fieldStep(field)).toBe('details');
+      expect(fieldStep('route-add', field)).toBe('details');
+      expect(fieldStep('route-correction', field)).toBe('fix');
     }
-  });
 
-  it('routes evidence and consent to the send step', () => {
     for (const field of ['contributor', 'evidenceUrl', 'licenceAccepted']) {
-      expect(fieldStep(field)).toBe('send');
+      expect(fieldStep('route-add', field)).toBe('send');
+      expect(fieldStep('route-correction', field)).toBe('send');
     }
   });
 });
 
-describe('stepErrors / isStepClean / firstInvalidStep / canOpenStep', () => {
-  it('reports no errors for a complete draft on any step', () => {
-    const draft = addDraft();
+describe('stepErrors', () => {
+  it('reports only the errors that belong to one step', () => {
+    const add = addDraft({ stopLandmarks: ['Only one'], code: '' });
 
-    expect(stepErrors(draft, 'sketch')).toEqual([]);
-    expect(stepErrors(draft, 'details')).toEqual([]);
-    expect(stepErrors(draft, 'send')).toEqual([]);
-    expect(firstInvalidStep(draft)).toBeNull();
-    expect(canOpenStep(draft, 'send')).toBe(true);
+    expect(stepErrors('route-add', add, 'sketch').map((error) => error.field)).toEqual([
+      'stopLandmarks',
+    ]);
+    expect(stepErrors('route-add', add, 'details').map((error) => error.field)).toEqual(['code']);
+    expect(stepErrors('route-add', add, 'send')).toEqual([]);
+
+    expect(stepErrors('route-correction', unchangedCorrection(), 'fix')).toEqual([
+      { field: 'fields', code: 'unchanged' },
+    ]);
+    expect(stepErrors('route-correction', unchangedCorrection(), 'find')).toEqual([]);
+    expect(stepErrors('route-correction', unchangedCorrection(), 'send')).toEqual([]);
   });
+});
 
-  it('reports a stop-landmarks error only on the sketch step', () => {
-    const draft = addDraft({ stopLandmarks: ['Only one'] });
+describe('canOpenStep', () => {
+  it('blocks a later additive step while an earlier one is dirty', () => {
+    const dirtySketch = addDraft({ stopLandmarks: ['Only one'] });
 
-    expect(fields(stepErrors(draft, 'sketch'))).toEqual(['stopLandmarks']);
-    expect(fields(stepErrors(draft, 'details'))).toEqual([]);
-    expect(fields(stepErrors(draft, 'send'))).toEqual([]);
-  });
-
-  it('reports a missing code only on the details step', () => {
-    const draft = addDraft({ code: '' });
-
-    expect(fields(stepErrors(draft, 'sketch'))).toEqual([]);
-    expect(fields(stepErrors(draft, 'details'))).toEqual(['code']);
-    expect(fields(stepErrors(draft, 'send'))).toEqual([]);
-  });
-
-  it('reports the evidence fields only on the send step', () => {
-    const draft = addDraft({ contributor: '', licenceAccepted: false });
-
-    expect(fields(stepErrors(draft, 'sketch'))).toEqual([]);
-    expect(fields(stepErrors(draft, 'details'))).toEqual([]);
-    expect(fields(stepErrors(draft, 'send'))).toEqual(['contributor', 'licenceAccepted']);
-  });
-
-  it('knows when a single step is clean', () => {
-    const draft = addDraft({ stopLandmarks: ['Only one'], code: '' });
-
-    expect(isStepClean(draft, 'sketch')).toBe(false);
-    expect(isStepClean(draft, 'details')).toBe(false);
-    expect(isStepClean(draft, 'send')).toBe(true);
-  });
-
-  it('finds the earliest invalid step', () => {
-    const draft = addDraft({ stopLandmarks: ['Only one'], code: '', contributor: '' });
-
-    expect(firstInvalidStep(draft)).toBe('sketch');
-    expect(firstInvalidStep(addDraft({ code: '', contributor: '' }))).toBe('details');
-    expect(firstInvalidStep(addDraft({ contributor: '' }))).toBe('send');
-  });
-
-  it('blocks opening a later step while an earlier one is dirty', () => {
-    const draft = addDraft({ code: '' });
-
+    expect(canOpenStep('route-add', dirtySketch, 'sketch', false)).toBe(true);
+    expect(canOpenStep('route-add', dirtySketch, 'details', false)).toBe(false);
     // The details step is where the code is fixed, so opening it is allowed;
     // advancing past it is not.
-    expect(canOpenStep(draft, 'details')).toBe(true);
-    expect(canOpenStep(draft, 'send')).toBe(false);
-    expect(canOpenStep(addDraft({ stopLandmarks: ['Only one'] }), 'details')).toBe(false);
-    expect(canOpenStep(addDraft({ stopLandmarks: ['Only one'] }), 'sketch')).toBe(true);
-    expect(canOpenStep(addDraft(), 'send')).toBe(true);
+    expect(canOpenStep('route-add', addDraft({ code: '' }), 'details', false)).toBe(true);
+    expect(canOpenStep('route-add', addDraft({ code: '' }), 'send', false)).toBe(false);
+    expect(canOpenStep('route-add', addDraft(), 'send', false)).toBe(true);
   });
 
-  it('matches the full validator for every error it can produce', () => {
-    const draft = addDraft({ stopLandmarks: ['Only one'], viaRoads: [], headwayPeakMin: -2 });
+  it('a correction cannot leave find without a picked route', () => {
+    const clean = correctionDraft();
 
-    const all = [
-      ...stepErrors(draft, 'sketch'),
-      ...stepErrors(draft, 'details'),
-      ...stepErrors(draft, 'send'),
-    ];
-
-    expect(all).toEqual(validateCommunityDraft(draft));
+    expect(canOpenStep('route-correction', clean, 'find', false)).toBe(true);
+    expect(canOpenStep('route-correction', unchangedCorrection(), 'find', false)).toBe(true);
+    expect(canOpenStep('route-correction', clean, 'fix', false)).toBe(false);
+    expect(canOpenStep('route-correction', clean, 'fix', true)).toBe(true);
+    expect(canOpenStep('route-correction', clean, 'send', false)).toBe(false);
+    expect(canOpenStep('route-correction', clean, 'send', true)).toBe(true);
+    // A pick is not enough to leave a dirty fix step.
+    expect(canOpenStep('route-correction', unchangedCorrection(), 'send', true)).toBe(false);
   });
 });
 
-describe('endpointAutofill', () => {
-  it('fills blank endpoints from the first and last stop', () => {
-    const stops = [placed('a', 'Cubao'), placed('b', 'Monumento')];
+describe('firstInvalidStep', () => {
+  it('finds the earliest invalid step for either kind', () => {
+    expect(firstInvalidStep('route-add', addDraft({ stopLandmarks: ['Only one'], code: '' }))).toBe(
+      'sketch',
+    );
+    expect(firstInvalidStep('route-add', addDraft({ code: '', contributor: '' }))).toBe('details');
+    expect(firstInvalidStep('route-add', addDraft())).toBeNull();
 
-    expect(endpointAutofill(['', ''], null, stops)).toEqual({
-      endpoints: ['Cubao', 'Monumento'],
-      follows: true,
-      auto: ['Cubao', 'Monumento'],
-    });
-  });
-
-  it('keeps following the autofill while the fields still hold it', () => {
-    const previous: [string, string] = ['Cubao', 'Cubao'];
-    const stops = [placed('a', 'Cubao'), placed('b', 'Monumento')];
-
-    expect(endpointAutofill(['Cubao', 'Cubao'], previous, stops)).toEqual({
-      endpoints: ['Cubao', 'Monumento'],
-      follows: true,
-      auto: ['Cubao', 'Monumento'],
-    });
-  });
-
-  it('never overwrites endpoint text the rider edited', () => {
-    const previous: [string, string] = ['Cubao', 'Monumento'];
-    const stops = [placed('a', 'Cubao'), placed('b', 'Balintawak')];
-
-    expect(endpointAutofill(['Cubao', 'Monumento (edited)'], previous, stops)).toEqual({
-      endpoints: ['Cubao', 'Monumento (edited)'],
-      follows: false,
-      auto: previous,
-    });
-  });
-
-  it('treats a rider-cleared field as edited too', () => {
-    const previous: [string, string] = ['Cubao', 'Monumento'];
-
-    expect(endpointAutofill(['', 'Monumento'], previous, [placed('a', 'Cubao')])).toEqual({
-      endpoints: ['', 'Monumento'],
-      follows: false,
-      auto: previous,
-    });
-  });
-
-  it('clears the endpoints back to blank with fewer than two stops', () => {
-    expect(endpointAutofill(['Cubao', 'Cubao'], ['Cubao', 'Cubao'], [placed('a', 'Cubao')])).toEqual({
-      endpoints: ['', ''],
-      follows: true,
-      auto: null,
-    });
-    expect(endpointAutofill(['', ''], null, [])).toEqual({
-      endpoints: ['', ''],
-      follows: true,
-      auto: null,
-    });
+    expect(firstInvalidStep('route-correction', unchangedCorrection())).toBe('fix');
+    expect(firstInvalidStep('route-correction', correctionDraft({ code: '' }))).toBe('fix');
+    expect(firstInvalidStep('route-correction', correctionDraft())).toBeNull();
   });
 });

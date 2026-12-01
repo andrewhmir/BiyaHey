@@ -29,6 +29,24 @@ export interface RouteFieldsProps {
   landmarks?: ReactNode;
   /** Hint under the endpoints grid; the wizard explains the auto-fill here. */
   endpointsHint?: string;
+  /**
+   * The terminals the route line already fixed. When present the endpoints are
+   * shown as derived text instead of inputs: the line step owns them, and two
+   * editable copies would let the map and the payload disagree.
+   */
+  endpointsDerived?: { from: string; to: string };
+  /**
+   * False when the caller renders {@link ServiceFields} itself (inside its
+   * "more details" disclosure) so the basic fields stay short.
+   */
+  showService?: boolean;
+}
+
+/** The optional service fields, split out so a flow can defer them. */
+export interface ServiceFieldsProps {
+  draft: CommunityDraft;
+  update: <K extends keyof CommunityDraft>(key: K, value: CommunityDraft[K]) => void;
+  errorText: (field: string) => string | undefined;
 }
 
 export function RouteFields({
@@ -38,6 +56,8 @@ export function RouteFields({
   correction,
   landmarks,
   endpointsHint,
+  endpointsDerived,
+  showService = true,
 }: RouteFieldsProps) {
   const { t } = useCopy();
 
@@ -55,6 +75,7 @@ export function RouteFields({
         >
           <option value="jeepney">{t('contribute.modeJeepney')}</option>
           <option value="uv-express">{t('contribute.modeUvExpress')}</option>
+          <option value="bus">{t('contribute.modeBus')}</option>
         </select>
       </div>
       <TextField
@@ -76,6 +97,25 @@ export function RouteFields({
       />
       <div>
         <p className="text-sm font-medium text-ink">{t('contribute.endpointsLegend')}</p>
+        {endpointsDerived !== undefined ? (
+          <>
+            <p id="contribute-endpoints-hint" className="mt-0.5 text-xs leading-relaxed text-ink-faint">
+              {t('contribute.endpointsDerived')}
+            </p>
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink">
+              <span className="rounded-md bg-canvas px-2 py-1 font-semibold">
+                {endpointsDerived.from === '' ? t('contribute.slotEmptyStart') : endpointsDerived.from}
+              </span>
+              <span aria-hidden="true" className="text-ink-faint">
+                →
+              </span>
+              <span className="rounded-md bg-canvas px-2 py-1 font-semibold">
+                {endpointsDerived.to === '' ? t('contribute.slotEmptyEnd') : endpointsDerived.to}
+              </span>
+            </p>
+          </>
+        ) : (
+          <>
         {endpointsHint !== undefined ? (
           <p id="contribute-endpoints-hint" className="mt-0.5 text-xs leading-relaxed text-ink-faint">
             {endpointsHint}
@@ -124,6 +164,8 @@ export function RouteFields({
         {errorText('endpoints') !== undefined ? (
           <p className="mt-1 text-xs font-medium text-danger">{errorText('endpoints')}</p>
         ) : null}
+          </>
+        )}
       </div>
       <TextAreaField
         id="contribute-via-roads"
@@ -135,6 +177,19 @@ export function RouteFields({
         rows={2}
       />
       {landmarks}
+      {showService ? (
+        <ServiceFields draft={draft} update={update} errorText={errorText} />
+      ) : null}
+    </>
+  );
+}
+
+/** Operator, headway and length: the fields a rider usually does not know. */
+export function ServiceFields({ draft, update, errorText }: ServiceFieldsProps) {
+  const { t } = useCopy();
+
+  return (
+    <>
       <TextField
         id="contribute-operator"
         label={t('contribute.operator')}

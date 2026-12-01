@@ -29,8 +29,8 @@
       "description": "LTFRB route number exactly as published (T101, C20, M01, ...). Uppercase alphanumerics only, so the derived route id stays stable and matches the curated inventory's contract."
     },
     "mode": {
-      "enum": ["jeepney", "uv-express"],
-      "description": "Vehicle family. Drives the GTFS route-id prefix: jeep- / uv-. v1 is road public-utility vehicles only."
+      "enum": ["jeepney", "uv-express", "bus"],
+      "description": "Vehicle family. Drives the GTFS route-id prefix: jeep- / uv- / bus-. Road public-utility vehicles only (no rail, ferry or tricycle)."
     },
     "endpoints": {
       "type": "array",

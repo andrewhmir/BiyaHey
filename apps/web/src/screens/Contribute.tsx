@@ -1,48 +1,60 @@
 /**
  * `/contribute` — the community route submission shell.
  *
- * Two flows share one page: a map-first three-step wizard for a brand-new route
- * (sketch stops on the persistent map, fill the details, then evidence and
- * send) and the original single-page form for corrections. A draft is validated
- * on the client before anything leaves the page; a valid draft can open a
- * prefilled GitHub issue, copy the YAML, or download it. The only network calls
- * are the stop-search typeahead: the app never writes data itself, and only stop
- * names — never coordinates or stop ids — travel in the submission.
+ * Two flows share one page and one persistent map. Adding a route sketches a
+ * line (start, stops, end) directly on the map, then fills the details, then
+ * sends. Correcting a route starts by finding that route in the published
+ * catalog, then asks what is wrong before showing any field. A draft is
+ * validated on the client before anything leaves the page; a valid draft can
+ * open a prefilled GitHub issue, copy the YAML, or download it. Only stop names
+ * travel in the submission — coordinates, stop ids and pins stay in UI state.
  *
- * Panel detent: `half` on the wizard's sketch step so the map stays visible on
- * phones, `full` everywhere else (and a cold deep link paints `half` first via
- * `initialDetentFor`).
+ * Panel detent: `peek` while the map reticle is open, `half` on the add flow's
+ * line step so the map stays visible on phones, `full` everywhere else.
  */
-import { ExternalLink, TriangleAlert } from 'lucide-react';
+import type { PinnedPlaceDto, RouteIndexEntryDto } from '@biyahey/shared';
+import { ExternalLink, Route, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Footer } from '../components/Footer';
 import { AddRouteWizard } from '../components/contribute/AddRouteWizard';
 import { CorrectionForm } from '../components/contribute/CorrectionForm';
-import { FIELD_IDS, Fieldset, WIZARD_FIELD_IDS } from '../components/contribute/fields';
+import { Fieldset, WIZARD_FIELD_IDS } from '../components/contribute/fields';
 import { usePanelDetent } from '../components/Panel';
 import { useScrollTopOnMount } from '../components/trip/useScrollTop';
 import { useCopy } from '../i18n';
-import { sketchRoute } from '../lib/api';
+import { reverseGeocode, sketchRoute } from '../lib/api';
 import {
   COMMUNITY_DOCS_PATH,
   buildCommunityIssueUrl,
+  clearFieldsForScopes,
   communityRepoUrl,
+  CORRECTION_SCOPES,
   draftToSubmissionYaml,
   validateCommunityDraft,
   type CommunityDraft,
   type CommunityKind,
+  type CorrectionScope,
 } from '../lib/community';
 import {
-  endpointAutofill,
+  EMPTY_LINE,
+  MAX_COMMUNITY_STOPS,
+  clearSlot,
+  contributeSteps,
   fieldStep,
   firstInvalidStep,
-  sketchEndpoints,
+  isDuplicateStop,
+  lineToLandmarks,
+  lineToSketchPins,
+  placeAt,
+  slotStop,
   stopFromName,
-  stopsToLandmarks,
+  stopFromPin,
   type ContributeStep,
   type DraftStop,
+  type RouteLine,
+  type SlotRef,
 } from '../lib/communityStops';
-import { mapActions } from '../map/store';
+import { mapActions, useMapState } from '../map/store';
 
 const EMPTY_DRAFT: CommunityDraft = {
   kind: 'route-add',
@@ -63,13 +75,28 @@ const EMPTY_DRAFT: CommunityDraft = {
 };
 
 /**
- * Community route submission: the add-route wizard or the correction form, then
- * a GitHub issue or an exported YAML file.
+ * The slot after `slot` finishes: after the start comes the end (the shortest
+ * path to a usable route), after the end the end stays open, and after a stop the
+ * next new stop is offered unless the end is still missing.
+ */
+function advance(line: RouteLine, slot: SlotRef): SlotRef {
+  if (slot.kind === 'start') return line.end === null ? { kind: 'end' } : slot;
+  if (slot.kind === 'end') return slot;
+  if (line.end === null) return { kind: 'end' };
+  return { kind: 'stop', index: line.stops.length };
+}
+
+/**
+ * Community route submission: the add-route line/detail flow or the correction
+ * finder/fixer flow, then a GitHub issue or an exported YAML file.
  */
 export function Contribute() {
   const { t } = useCopy();
   const [draft, setDraft] = useState<CommunityDraft>(EMPTY_DRAFT);
-  const [stops, setStops] = useState<DraftStop[]>([]);
+  const [line, setLine] = useState<RouteLine>(EMPTY_LINE);
+  const [active, setActive] = useState<SlotRef>({ kind: 'start' });
+  const [picked, setPicked] = useState<RouteIndexEntryDto | null>(null);
+  const [scope, setScope] = useState<readonly CorrectionScope[]>([]);
   const [step, setStep] = useState<ContributeStep>('sketch');
   const [attempted, setAttempted] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -77,11 +104,12 @@ export function Contribute() {
   const [copied, setCopied] = useState(false);
   const [pendingFocus, setPendingFocus] = useState<string | null>(null);
 
-  const sketchFlow = draft.kind === 'route-add';
-  /** The endpoint values the wizard last wrote itself; `null` means "still blank". */
-  const autoEndpoints = useRef<[string, string] | null>(null);
+  const mapState = useMapState();
+  const picking = mapState.pick.active;
+  const addFlow = draft.kind === 'route-add';
+  const consumedPick = useRef(0);
 
-  usePanelDetent(sketchFlow && step === 'sketch' ? 'half' : 'full');
+  usePanelDetent(picking ? 'peek' : addFlow && step === 'sketch' ? 'half' : 'full');
   const scrollRef = useScrollTopOnMount(`contribute-${draft.kind}-${step}`);
 
   const repoUrl = communityRepoUrl();
@@ -96,28 +124,26 @@ export function Contribute() {
     }
   }, [draft]);
 
-  // The map sketch belongs to the add flow only: leaving it clears the map.
-  useEffect(() => () => mapActions.reset(), [sketchFlow]);
-
+  // Leaving the screen clears the map; the correction flow never draws a sketch.
+  useEffect(() => () => mapActions.reset(), []);
   useEffect(() => {
-    if (!sketchFlow) return;
-    mapActions.showSketch(sketchEndpoints(stops));
-  }, [sketchFlow, stops]);
+    if (!addFlow) {
+      mapActions.reset();
+      return;
+    }
+    mapActions.showSketch(lineToSketchPins(line));
+  }, [addFlow, line]);
 
-  // The dashed connector becomes a street-following path once the BFF routes
-  // the placed stops. Debounced and aborted on every edit, so a stale response
-  // can never paint over a newer stop list; a failed or absent route leaves the
-  // straight connector as the honest fallback. Typed stops have no coordinates,
-  // so they are skipped as waypoints (the list still warns about them).
+  // The dashed connector becomes a street-following path once the BFF routes the
+  // placed points. Debounced and aborted on every edit, so a stale response can
+  // never paint over a newer line; a failure leaves the straight connector.
   useEffect(() => {
-    if (!sketchFlow) return;
-    const points = stops.flatMap((stop) =>
-      stop.lat === null || stop.lon === null ? [] : [{ lat: stop.lat, lon: stop.lon }],
-    );
-    if (points.length < 2) return;
+    if (!addFlow) return;
+    const pins = lineToSketchPins(line);
+    if (pins.length < 2) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      sketchRoute({ points }, controller.signal)
+      sketchRoute({ points: pins.map(({ lat, lon }) => ({ lat, lon })) }, controller.signal)
         .then(({ path }) => {
           if (!controller.signal.aborted) mapActions.setSketchPath(path);
         })
@@ -129,7 +155,48 @@ export function Contribute() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [sketchFlow, stops]);
+  }, [addFlow, line]);
+
+  // Reticle mode: name whatever the crosshair points at, once the map settles.
+  const pickCenter = mapState.pick.center;
+  useEffect(() => {
+    if (!picking || pickCenter === null) return;
+    const center = pickCenter;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      reverseGeocode(center, controller.signal).then(
+        (place) => {
+          if (!controller.signal.aborted) {
+            mapActions.setPickLabel({ name: place.name, locality: place.locality });
+          }
+        },
+        () => {
+          if (!controller.signal.aborted) mapActions.setPickLabel(null);
+        },
+      );
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [picking, pickCenter]);
+
+  // A confirmed pick becomes the stop in the open slot, then the store's one-shot
+  // result is consumed so a re-render cannot place it twice.
+  const pickResult = mapState.pick.result;
+  useEffect(() => {
+    if (pickResult === null || pickResult.seq === consumedPick.current) return;
+    consumedPick.current = pickResult.seq;
+    const place: PinnedPlaceDto = {
+      lat: pickResult.lat,
+      lon: pickResult.lon,
+      name: pickResult.name,
+      locality: pickResult.locality,
+    };
+    placeStop(stopFromPin(place));
+    mapActions.clearPickResult();
+    // One-shot on purpose: depending on placeStop would re-run per keystroke.
+  }, [pickResult]);
 
   // A failed submit that jumps steps focuses the field after the new step renders.
   useEffect(() => {
@@ -138,24 +205,31 @@ export function Contribute() {
     setPendingFocus(null);
   }, [pendingFocus]);
 
-  /**
-   * Merge the stop list into the draft, following the autofilled endpoints
-   * while untouched. `endpointAutofill` is pure, and the ref is written before
-   * the state update, so a StrictMode double-invoked updater cannot corrupt the
-   * follow tracking.
-   */
-  function applyStops(nextStops: DraftStop[]): void {
-    const fill = endpointAutofill(draft.endpoints, autoEndpoints.current, nextStops);
-    autoEndpoints.current = fill.auto;
-    setStops(nextStops);
+  /** Keep the draft's names, endpoints and map pins in step with the line. */
+  function applyLine(next: RouteLine): void {
+    setLine(next);
     setDraft((current) => ({
       ...current,
-      stopLandmarks: stopsToLandmarks(nextStops),
-      ...(fill.follows ? { endpoints: fill.endpoints } : {}),
+      stopLandmarks: lineToLandmarks(next),
+      endpoints: [next.start?.name ?? '', next.end?.name ?? ''],
     }));
     setStatus(null);
     setError(null);
     setCopied(false);
+  }
+
+  function placeStop(stop: DraftStop): void {
+    if (isDuplicateStop(line, stop)) {
+      setStatus(t('contribute.stopDuplicate'));
+      return;
+    }
+    if (active.kind === 'stop' && line.stops.length >= MAX_COMMUNITY_STOPS) {
+      setStatus(t('contribute.stopLimit', { count: MAX_COMMUNITY_STOPS }));
+      return;
+    }
+    const next = placeAt(line, active, stop);
+    applyLine(next);
+    setActive(advance(next, active));
   }
 
   function update<K extends keyof CommunityDraft>(key: K, value: CommunityDraft[K]): void {
@@ -165,54 +239,76 @@ export function Contribute() {
     setCopied(false);
   }
 
-  function kindChange(kind: CommunityKind): void {
+  function changeKind(kind: CommunityKind): void {
     if (kind === draft.kind) return;
     setStatus(null);
     setError(null);
     setCopied(false);
     setAttempted(false);
-    if (kind === 'route-correction') {
-      setDraft((current) => ({ ...current, kind }));
+    setPicked(null);
+    setScope([]);
+    setStep(contributeSteps(kind)[0] ?? 'sketch');
+    if (kind === 'route-add') {
+      // Carry the correction's landmark names back onto the line, so nothing
+      // typed in the other flow is lost.
+      const names = draft.stopLandmarks;
+      const seeded: RouteLine = {
+        start: names.length > 0 ? (stopFromName(names[0] ?? '') ?? null) : null,
+        stops: names.slice(1, -1).flatMap((name) => {
+          const stop = stopFromName(name);
+          return stop === null ? [] : [stop];
+        }),
+        end: names.length > 1 ? (stopFromName(names[names.length - 1] ?? '') ?? null) : null,
+      };
+      setDraft((current) => ({
+        ...current,
+        kind,
+        stopLandmarks: lineToLandmarks(seeded),
+        endpoints: [seeded.start?.name ?? '', seeded.end?.name ?? ''],
+      }));
+      setLine(seeded);
+      setActive(seeded.start === null ? { kind: 'start' } : { kind: 'end' });
       return;
     }
-    // Becoming an add: keep the stops the wizard already has, or repopulate the
-    // correction's landmark names as unplaced stops (including when the rider
-    // edited them while in correction mode, so nothing typed is dropped).
-    const stopNames = stopsToLandmarks(stops);
-    const landmarksEdited =
-      draft.stopLandmarks.length !== stopNames.length ||
-      draft.stopLandmarks.some((name, index) => name !== stopNames[index]);
-    const seeded: DraftStop[] =
-      stops.length > 0 && !landmarksEdited
-        ? stops
-        : draft.stopLandmarks.flatMap((name) => {
-            const stop = stopFromName(name);
-            return stop === null ? [] : [stop];
-          });
-    const fill = endpointAutofill(draft.endpoints, autoEndpoints.current, seeded);
-    autoEndpoints.current = fill.auto;
-    setStops(seeded);
+    // The correction patch starts empty: every field is "unchanged" until the
+    // rider types, and the picked route's values are only placeholders.
+    setDraft((current) => ({ ...clearFieldsForScopes(current, CORRECTION_SCOPES), kind }));
+  }
+
+  function pickRoute(entry: RouteIndexEntryDto): void {
+    setPicked(entry);
+    setScope([]);
+    setAttempted(false);
     setDraft((current) => ({
-      ...current,
-      kind,
-      stopLandmarks: stopsToLandmarks(seeded),
-      ...(fill.follows ? { endpoints: fill.endpoints } : {}),
+      ...clearFieldsForScopes(current, CORRECTION_SCOPES),
+      mode: entry.mode,
+      code: entry.code,
     }));
   }
 
+  function changeScope(next: readonly CorrectionScope[]): void {
+    const removed = scope.filter((entry) => !next.includes(entry));
+    setScope(next);
+    if (removed.length > 0) setDraft((current) => clearFieldsForScopes(current, removed));
+  }
+
   function focusFirstInvalid(current: ReturnType<typeof validateCommunityDraft>): void {
-    if (draft.kind === 'route-add') {
-      const target = firstInvalidStep(draft);
+    if (addFlow) {
+      const target = firstInvalidStep(draft.kind, draft);
       if (target === null) return;
       setStep(target);
-      const first = current.find((entry) => fieldStep(entry.field) === target);
+      const first = current.find((entry) => fieldStep(draft.kind, entry.field) === target);
       const id = first === undefined ? undefined : WIZARD_FIELD_IDS[first.field];
+      if (target === 'sketch') setActive({ kind: 'start' });
       setPendingFocus(id ?? null);
       return;
     }
     const first = current[0];
-    const id = first === undefined ? undefined : FIELD_IDS[first.field];
-    if (id !== undefined) document.getElementById(id)?.focus();
+    const id = first === undefined ? undefined : WIZARD_FIELD_IDS[first.field];
+    if (id !== undefined) {
+      setStep('fix');
+      setPendingFocus(id);
+    }
   }
 
   function handle(action: 'issue' | 'copy' | 'download'): void {
@@ -298,27 +394,61 @@ export function Contribute() {
             {(['route-add', 'route-correction'] as const).map((kind) => (
               <label
                 key={kind}
-                className="flex min-h-12 flex-1 items-center gap-2 rounded-md border border-line px-3 text-sm text-ink has-[:checked]:border-brand has-[:checked]:bg-white"
+                className="flex min-h-12 flex-1 flex-col gap-0.5 rounded-md border border-line px-3 py-2 has-[:checked]:border-brand has-[:checked]:bg-white"
               >
-                <input
-                  type="radio"
-                  name="contribute-kind"
-                  checked={draft.kind === kind}
-                  onChange={() => kindChange(kind)}
-                  className="size-4 accent-brand"
-                />
-                {t(kind === 'route-add' ? 'contribute.kindAdd' : 'contribute.kindCorrection')}
+                <span className="flex items-center gap-2 text-sm font-semibold text-ink">
+                  <input
+                    type="radio"
+                    name="contribute-kind"
+                    checked={draft.kind === kind}
+                    onChange={() => changeKind(kind)}
+                    className="size-4 accent-brand"
+                  />
+                  {t(kind === 'route-add' ? 'contribute.kindAdd' : 'contribute.kindCorrection')}
+                </span>
+                <span className="pl-6 text-xs leading-relaxed text-ink-faint">
+                  {t(kind === 'route-add' ? 'contribute.kindAddBody' : 'contribute.kindCorrectionBody')}
+                </span>
               </label>
             ))}
           </div>
-          <p className="text-xs leading-relaxed text-ink-faint">{t('contribute.kindHint')}</p>
         </Fieldset>
 
-        {sketchFlow ? (
+        {addFlow ? (
           <AddRouteWizard
             step={step}
             draft={draft}
-            stops={stops}
+            line={line}
+            active={active}
+            errors={errors}
+            attempted={attempted}
+            status={status}
+            error={error}
+            copied={copied}
+            preview={preview}
+            picking={picking}
+            onStep={setStep}
+            onUpdate={update}
+            onLine={applyLine}
+            onActive={setActive}
+            onAddStop={() => setActive({ kind: 'stop', index: line.stops.length })}
+            onPickStop={placeStop}
+            onRename={(name) => {
+              const stop = slotStop(line, active);
+              const trimmed = name.trim();
+              if (stop === null || trimmed.length === 0) return;
+              applyLine(placeAt(line, active, { ...stop, name: trimmed, label: trimmed }));
+            }}
+            onClearStop={() => applyLine(clearSlot(line, active))}
+            onDropPin={() => mapActions.beginPick(lastKnownCenter(line) ?? MANILA_CENTER)}
+            onAction={handle}
+          />
+        ) : (
+          <CorrectionForm
+            step={step}
+            draft={draft}
+            picked={picked}
+            scope={scope}
             errors={errors}
             attempted={attempted}
             status={status}
@@ -327,31 +457,23 @@ export function Contribute() {
             preview={preview}
             onStep={setStep}
             onUpdate={update}
-            onStops={applyStops}
-            onAction={handle}
-          />
-        ) : (
-          <CorrectionForm
-            draft={draft}
-            update={update}
-            errors={errors}
-            attempted={attempted}
-            status={status}
-            error={error}
-            copied={copied}
-            preview={preview}
+            onScope={changeScope}
+            onPick={pickRoute}
+            onClearPick={() => setPicked(null)}
+            onAddInstead={() => changeKind('route-add')}
             onAction={handle}
           />
         )}
       </div>
 
-      {!sketchFlow ? (
+      {!addFlow ? (
         <section aria-labelledby="contribute-how-heading" className="mt-5 px-5">
           <div className="rounded-lg border border-line bg-canvas px-4 py-3">
             <h2
               id="contribute-how-heading"
-              className="text-xs font-semibold uppercase tracking-wide text-ink-faint"
+              className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ink-faint"
             >
+              <Route aria-hidden="true" className="size-3" />
               {t('contribute.docsHeading')}
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-ink-soft">{t('contribute.docsBody')}</p>
@@ -366,3 +488,13 @@ export function Contribute() {
     </div>
   );
 }
+
+/** Where the reticle opens: the last placed point, so a rider starts near the route. */
+function lastKnownCenter(line: RouteLine): { lat: number; lon: number } | null {
+  const placed = lineToSketchPins(line);
+  const last = placed[placed.length - 1];
+  return last === undefined ? null : { lat: last.lat, lon: last.lon };
+}
+
+/** Metro Manila, the default map centre, as a reticle starting point. */
+const MANILA_CENTER = { lat: 14.5995, lon: 120.9842 };
