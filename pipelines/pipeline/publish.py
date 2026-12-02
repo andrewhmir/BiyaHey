@@ -25,9 +25,11 @@ This stage is that link. It:
 4. writes ``<out>/gtfs/gtfs.zip`` (deterministic bytes, with the ODbL notice
    and the CC BY-SA 2.0 inventory attribution inside), ``<out>/manifest.json``
    (sha256 + datasets + attributions), ``<out>/build-report.json`` (the
-   coverage report Task 11 consumes) and ``<out>/coverage-regional.json`` (the
+   coverage report Task 11 consumes), ``<out>/coverage-regional.json`` (the
    per-region and per-island-group counts plus the curated coverage embedded
-   verbatim; additive, ruling R6);
+   verbatim; additive, ruling R6) and the developer-API artifacts under
+   ``<out>/api/`` (``routes.json``, ``stops.json``, ``fares.json``,
+   ``manifest.json``) the Worker's ``/v1`` surface serves from R2;
 5. reads the mapped tricycle/motorcycle-taxi terminals from the same landmark
    extract (one node-only pass) and writes ``<out>/tricycle-terminals.json``;
    when ``<out>`` sits under the repository build root it also writes the
@@ -102,6 +104,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 import osmium
 import yaml
 
+from .api_export import publish_api_exports
 from .fares import (
     FARE_ATTRIBUTES_FILENAME,
     FARE_RULES_FILENAME,
@@ -150,8 +153,10 @@ __all__ = [
     "DEFAULT_ALIASES",
     "DEFAULT_BUILD_DIR",
     "DEFAULT_FARES",
+    "DEFAULT_FREE_RIDE_ROUTES",
     "DEFAULT_INVENTORY",
     "DEFAULT_PBF",
+    "DEFAULT_RAIL_TABLES",
     "DEFAULT_SOURCES",
     "FEED_END",
     "FEED_START",
@@ -183,6 +188,8 @@ DEFAULT_PBF = DEFAULT_BUILD_DIR / "osm" / "ncr.osm.pbf"
 DEFAULT_INVENTORY = REPO_ROOT / "data" / "routes" / "jeepney-inventory.yaml"
 DEFAULT_ALIASES = REPO_ROOT / "data" / "routes" / "landmark-aliases.yaml"
 DEFAULT_FARES = REPO_ROOT / "data" / "fares" / "fares-2026-09-28.yaml"
+DEFAULT_RAIL_TABLES = REPO_ROOT / "data" / "fares" / "rail-tables.yaml"
+DEFAULT_FREE_RIDE_ROUTES = REPO_ROOT / "data" / "fares" / "free-ride-routes.yaml"
 DEFAULT_SOURCES = REPO_ROOT / "data" / "provenance" / "sources.yaml"
 
 #: OSM ``amenity=*`` values that map a tricycle / motorcycle-taxi terminal.
@@ -443,7 +450,8 @@ def run_stage_publish(
             build, ``data/build/osm/ph.osm.pbf`` for the national one, a
             committed fixture in tests).
         out_dir: build directory; writes ``gtfs/gtfs.zip``, ``manifest.json``,
-            ``build-report.json``, ``coverage-regional.json`` and
+            ``build-report.json``, ``coverage-regional.json``,
+            ``route-index.json``, ``api/{routes,stops,fares,manifest}.json`` and
             ``tricycle-terminals.json`` below it. When the directory is under
             ``data/build`` the identical terminal artifact is also written to the
             build root (the canonical path the BFF reads for every region).
@@ -645,6 +653,30 @@ def run_stage_publish(
     # dependency), so the same build also writes the flat catalog `GET /routes`
     # serves. Additive: the manifest, the report and the zip bytes are unchanged.
     write_route_index(out_dir / ROUTE_INDEX_FILENAME, route_index_rows(feed.routes))
+
+    # Developer API artifacts (task 7): the versioned /v1 data surface and bulk
+    # exports served from R2 (`api/routes.json`, `api/stops.json`,
+    # `api/fares.json`, `api/manifest.json`). Additive: the route index, the root
+    # manifest, the build report and the feed bytes above are unchanged. The
+    # rail tables and free-ride overrides are optional inputs, loaded here so a
+    # checkout without them still publishes the PUV matrix.
+    publish_api_exports(
+        out_dir,
+        feed,
+        fare_matrix=fares_document,
+        sources={source_id: sources[source_id] for source_id in USED_SOURCE_IDS},
+        built_at=built_at,
+        rail_tables=(
+            _load_yaml(DEFAULT_RAIL_TABLES, "rail fare tables")
+            if DEFAULT_RAIL_TABLES.is_file()
+            else None
+        ),
+        free_ride_routes=(
+            _load_yaml(DEFAULT_FREE_RIDE_ROUTES, "free-ride routes")
+            if DEFAULT_FREE_RIDE_ROUTES.is_file()
+            else None
+        ),
+    )
 
     manifest = build_manifest(
         [zip_path],
