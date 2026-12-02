@@ -1,0 +1,49 @@
+# cloudflared configuration for the BiyaHey! planner edge.
+#
+# The VPS runs MOTIS + the Fastify BFF locally; this tunnel is the ONLY way the
+# Cloudflare Worker reaches them. The Worker proxies exactly four planner paths
+# (/api/plan, /api/search, /api/route-sketch, /api/reverse-geocode) to
+# `${ROUTER_URL}` + the same path without the /api prefix, so the ingress below
+# forwards those four paths and answers 404 for everything else. MOTIS itself is
+# never exposed: the BFF reaches it at http://routing:8080 inside compose.
+#
+# Install (see infra/vps/README.md):
+#   sudo install -m 0644 infra/cloudflared/config.yml /etc/cloudflared/config.yml
+#   sudo install -m 0600 -o cloudflared -g cloudflared \
+#     ~/.cloudflared/<tunnel-id>.json /etc/cloudflared/<tunnel-id>.json
+# Then edit the two placeholders below and `systemctl restart biyahey-cloudflared`.
+#
+# Values produced by `cloudflared tunnel create biyahey-edge` and
+# `cloudflared tunnel route dns biyahey-edge edge.<app-domain>`. Nothing in this
+# repository is deployed: both values are placeholders until the operator runs
+# those commands.
+
+# Tunnel UUID printed by `cloudflared tunnel create` (and embedded in the
+# credentials file name).
+tunnel: <tunnel-id>
+
+# Credentials JSON written by `cloudflared tunnel create`; copied here so the
+# systemd unit can read it as the dedicated `cloudflared` user.
+credentials-file: /etc/cloudflared/<tunnel-id>.json
+
+# Local-only metrics endpoint for `cloudflared tunnel info` style checks.
+metrics: 127.0.0.1:20241
+
+# No inbound ports are opened on the VPS: the connector dials out to Cloudflare.
+no-autoupdate: true
+
+# Path-restricted ingress. The first match wins; keep the catch-all last.
+ingress:
+  # Planner gate — planner endpoints only. The Worker strips the /api prefix
+  # before forwarding, so these are the BFF's own paths. The gate checks the
+  # shared-secret header and proxies to the BFF on the compose network.
+  - hostname: edge.<app-domain>
+    path: ^/(plan|search|route-sketch|reverse-geocode)$
+    service: http://127.0.0.1:8790
+    originRequest:
+      connectTimeout: 5s
+      # The gate answers loopback requests; the Host header is irrelevant.
+      httpHostHeader: localhost
+
+  # Everything else on the edge hostname is not a tunnel route.
+  - service: http_status:404

@@ -1,0 +1,40 @@
+# Systemd unit for the Cloudflare Tunnel connector on the VPS.
+#
+# The tunnel is outbound-only: no inbound firewall port is opened. Its local
+# config lives in /etc/cloudflared/config.yml (copy of
+# infra/cloudflared/config.yml) and forwards only the four planner paths to the
+# BFF on 127.0.0.1:8787.
+#
+# Install:
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin cloudflared
+#   sudo install -m 0644 infra/cloudflared/config.yml /etc/cloudflared/config.yml
+#   sudo install -m 0600 -o cloudflared -g cloudflared \
+#     ~/.cloudflared/<tunnel-id>.json /etc/cloudflared/<tunnel-id>.json
+#   sudo cp infra/systemd/biyahey-cloudflared.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now biyahey-cloudflared.service
+#
+# Alternative: if you prefer a remotely-managed tunnel, `sudo cloudflared
+# service install <token>` writes Cloudflare's own unit instead; do not run both.
+[Unit]
+Description=Cloudflare Tunnel for the BiyaHey! planner edge (cloudflared)
+Documentation=https://github.com/andrewhmir/BiyaHey
+After=network-online.target biyahey-stack.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cloudflared
+Group=cloudflared
+ExecStart=/usr/bin/cloudflared --no-autoupdate --config /etc/cloudflared/config.yml tunnel run
+Restart=always
+RestartSec=5s
+# The connector only needs its config and credentials; nothing else is writable.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadOnlyPaths=/etc/cloudflared
+
+[Install]
+WantedBy=multi-user.target

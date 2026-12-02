@@ -1,7 +1,10 @@
 name: CI
 
-# Offline checks only: the suite never downloads OSM data and never calls the
-# live API or router. The data build is a deliberate local/network action.
+# Offline checks only: the suite never downloads OSM data, never calls the live
+# API or router, and never needs a Cloudflare account. The Worker bundle check
+# (`worker:dry-run`) runs `wrangler deploy --dry-run`, which builds and lists
+# bindings locally without uploading anything. The data build is a deliberate
+# local/network action and is not run here.
 on:
   push:
   pull_request:
@@ -11,9 +14,13 @@ permissions:
 
 jobs:
   ci:
-    name: Lint, typecheck, tests, data + docs validation
+    name: Lint, typecheck, tests, worker bundle, data + docs validation
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+      # Keep wrangler fully offline and non-interactive.
+      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,8 +28,23 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+
       - run: npm run lint
+      # The Worker imports the committed YAML datasets through a generated JSON
+      # module; regenerate it before typechecking or bundling.
+      - run: npm run worker:data
+      # Root typecheck covers packages/shared, services/api, apps/web and
+      # services/worker (tsc -p services/worker --noEmit).
       - run: npm run typecheck
       - run: npm test
+      # The Worker suite is included in the root run; keep it as its own step so
+      # a Miniflare/Worker failure is visible without reading the combined log.
+      - run: npm test --workspace @biyahey/worker
+
       - run: npm run validate:data
       - run: npm run check:fares
+      - run: npm run check:docs
+
+      # `wrangler deploy --dry-run` needs the PWA bundle for the ASSETS binding.
+      - run: npm run build
+      - run: npm run worker:dry-run
