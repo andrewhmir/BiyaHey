@@ -37,3 +37,9 @@ Thumbs.db
 
 # TypeScript incremental build info
 *.tsbuildinfo
+
+# Cloudflare Worker generated data and local dev config
+services/worker/src/generated/
+services/worker/.wrangler/
+services/worker/dist/
+.dev.vars

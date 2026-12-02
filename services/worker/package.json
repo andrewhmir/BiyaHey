@@ -1,0 +1,29 @@
+{
+  "name": "@biyahey/worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Cloudflare Worker: PWA assets, platform API and developer data API",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "dry-run": "wrangler deploy --dry-run --outdir dist",
+    "test": "vitest run --root ../.. services/worker",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@biyahey/shared": "*",
+    "hono": "^4.13.23",
+    "jose": "^6.2.19",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "esbuild": "^0.28.2",
+    "miniflare": "^4.20260730.0",
+    "typescript": "^5.0.0",
+    "wrangler": "^4.170.0"
+  }
+}
