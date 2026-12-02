@@ -20,10 +20,14 @@ exists instead of inventing a ride. Details: [DATA](DATA.md) and
 
 ## How do I add a route or correct one?
 
-Use the in-app **/contribute** screen or the "Community route submission" issue
-template. A maintainer checks the evidence before a route is built into the
-feed; only `verified` rows reach the map. The full workflow, evidence rules and
-licence terms are in [CONTRIBUTING-DATA](CONTRIBUTING-DATA.md) and
+Use the in-app **/contribute** screen. The default action submits anonymously to
+the platform API, with optional photos as evidence, and gives you a private
+status link to follow the review. A moderator checks the evidence in the
+Cloudflare Access-gated queue before a route is built into the feed; only
+approved rows are exported and only `verified` rows reach the map. The "Community
+route submission" GitHub issue and the downloaded YAML remain as the fallback for
+self-hosted or offline use. The full workflow, evidence rules and licence terms
+are in [CONTRIBUTING-DATA](CONTRIBUTING-DATA.md) and
 [COMMUNITY-ROUTES](COMMUNITY-ROUTES.md).
 
 ## How do I correct a fare?
@@ -36,17 +40,28 @@ with the published source. Provisional rows stay marked
 
 ## Does BiyaHey! track me or store my trips?
 
-No account system and no server-side user data. Saved trips and the plan cache
-live in your browser's local/session storage, and location is only requested when
-you tap the locate control. The map style and tiles come from external services,
-as described in [WEB-APP](WEB-APP.md) and [PERFORMANCE](PERFORMANCE.md).
+No account system, and your trips are not stored server-side. Saved trips and
+the plan cache live in your browser's local/session storage, and location is only
+requested when you tap the locate control. The map style and tiles come from
+external services, as described in [WEB-APP](WEB-APP.md) and
+[PERFORMANCE](PERFORMANCE.md).
+
+The one thing you can choose to store server-side is a route submission: it is
+anonymous (the manage token is the only credential, and only its hash is kept),
+any evidence photos are private until a moderator approves them, and an optional
+contact email is never published. The fallback GitHub-issue/YAML path stores
+nothing server-side.
 
 ## Can I self-host it?
 
-Yes. The app is a static PWA plus two services (the Fastify BFF and the MOTIS
-router) and a data build you run yourself. The deployment contract, required
-configuration and health checks are in [INTEGRATION](INTEGRATION.md); the data
-build is in [PIPELINES](PIPELINES.md).
+Yes. There are two deployment shapes. The self-hosted one is a static PWA plus
+the Fastify BFF, the MOTIS router and a data build you run yourself; the
+deployment contract, required configuration and health checks are in
+[INTEGRATION](INTEGRATION.md), and the data build is in
+[PIPELINES](PIPELINES.md). The hosted platform runs the PWA and API on one
+Cloudflare Worker with D1, R2, Cloudflare Access and Turnstile, keeping only
+MOTIS and the BFF on a VPS behind a Tunnel; the runbook is
+[CLOUDFLARE](CLOUDFLARE.md).
 
 ## What licences apply?
 

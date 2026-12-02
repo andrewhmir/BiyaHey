@@ -28,15 +28,17 @@ The [documentation index](docs/README.md) maps every guide by role. The short
 version:
 
 - [Architecture](docs/ARCHITECTURE.md) and [API](docs/API.md) — how the PWA, BFF,
-  router and data pipeline fit together, and the exact HTTP contract.
+  routing engine, data pipeline and Cloudflare platform fit together, and the
+  exact HTTP contract of both deployment shapes.
 - [Data](docs/DATA.md), [data contribution](docs/CONTRIBUTING-DATA.md) and
   [community routes](docs/COMMUNITY-ROUTES.md) — every dataset, its licence and
   schema, and how riders and maintainers add or correct data.
 - [Development](docs/DEVELOPMENT.md), [testing](docs/TESTING.md) and the
   [web-app guide](docs/WEB-APP.md) — local setup, commands, test layers and the
   front-end architecture.
-- [Pipelines](docs/PIPELINES.md) and [integration](docs/INTEGRATION.md) — the
-  data build and how to host a deployment.
+- [Pipelines](docs/PIPELINES.md), [integration](docs/INTEGRATION.md) and the
+  [Cloudflare deployment](docs/CLOUDFLARE.md) — the data build and how to host
+  the self-hosted stack or the hosted platform.
 - [FAQ](docs/FAQ.md), [security policy](SECURITY.md),
   [contributing](CONTRIBUTING.md) and [AI disclosure](AI_DISCLOSURE.md).
 
@@ -64,11 +66,26 @@ and reader-facing references honest.
   last-checked date comes from the BFF's `/sources`; About data lists what
   actually exists.
 - **Community route layer** — riders can submit a jeepney/UV route the feed is
-  missing or correct one that is wrong, from `/contribute` or a GitHub issue.
-  A maintainer verifies the evidence before the route is built into the feed;
-  only `verified` rows reach the map, and every affected leg carries the
-  `crowd-reports` provenance. Workflow:
+  missing or correct one that is wrong, anonymously from `/contribute`: draw the
+  line on the map, add a photo of the terminal or route board as evidence, and
+  get a private status link. A moderator reviews the queue (Cloudflare Access)
+  before anything is approved; approved rows are exported, committed and built
+  into the feed, so only `verified` rows reach the map, and every affected leg
+  carries the `crowd-reports` provenance. The GitHub-issue/YAML path remains for
+  self-hosted or offline use. Workflow:
   [docs/COMMUNITY-ROUTES.md](docs/COMMUNITY-ROUTES.md).
+- **Developer data API** — a versioned, read-only `/v1` API with route, stop,
+  fare, source and metadata endpoints, cursor pagination, ETag/conditional
+  requests, optional API keys with documented rate limits, bulk exports
+  (GTFS zip, `routes.json`, `stops.json`, `manifest.json`) and an OpenAPI 3.1
+  document. The feed is ODbL-1.0 and rider submissions are CC0-1.0.
+  Contract: [docs/API.md](docs/API.md), or the in-app `/developers` page.
+- **Two deployment shapes, one app** — self-host a static PWA with the Fastify
+  BFF and MOTIS, or run the hosted platform: one Cloudflare Worker serves the
+  PWA and the API, D1 holds submissions/moderation/keys, R2 holds evidence
+  media and published artifacts, Cloudflare Access gates moderation and
+  Turnstile guards anonymous writes. Guide:
+  [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md).
 - **Honest Taglish UI, installable PWA** — mobile-first, WCAG 2.2 AA targets,
   English fallback, app-shell service worker and a web app manifest.
 
@@ -140,6 +157,23 @@ schemas, fare staleness, docs). `npm run build` produces the static PWA in
 and how screens route — is in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), and
 the full docs map is in [docs/README.md](docs/README.md).
 
+### Deploying it
+
+Two shapes share the same data, PWA and fare engine:
+
+- **Self-hosted** — the static PWA plus the compose stack (MOTIS and the Fastify
+  BFF). Deployment contract: [docs/INTEGRATION.md](docs/INTEGRATION.md).
+- **Hosted platform** — one Cloudflare Worker serving the PWA and `/api/*`, with
+  D1, R2, Access and Turnstile, and MOTIS plus the BFF on a VPS behind a
+  Cloudflare Tunnel. It adds anonymous submissions, moderation and the developer
+  API. Setup, secrets, deploy and rollback:
+  [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md).
+
+The platform routes also run locally without deploying anything: the Worker's
+Miniflare test suite and `scripts/e2e-worker.mjs` bind local D1 and R2, and
+`npm run worker:dev` serves the Worker bundle on `:8788` once its bindings are
+enabled. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
 ## Data provenance and licences
 
 Every dataset is registered in `data/provenance/sources.yaml` and returned by
@@ -152,7 +186,8 @@ shown without its source and effectivity date. Details:
 | Repository code (`apps/`, `services/`, `packages/`, `pipelines/`, `scripts/`) | **MIT** ([LICENSE](LICENSE)) | |
 | Generated GTFS feed (`data/build/gtfs/gtfs.zip`) | **ODbL 1.0** | derived from OpenStreetMap; the notice ships inside the zip |
 | Curated jeepney/UV inventory (`data/routes/`) | **CC BY-SA 2.0** | OSM Wiki; attribution ships inside the GTFS |
-| Community route submissions (`data/community/`) | **CC0 1.0** | rider-contributed, verified before routing; workflow in [docs/COMMUNITY-ROUTES.md](docs/COMMUNITY-ROUTES.md) |
+| Community route submissions (`data/community/`) | **CC0 1.0** | rider-contributed, moderated and verified before routing; workflow in [docs/COMMUNITY-ROUTES.md](docs/COMMUNITY-ROUTES.md) |
+| Developer API exports (`/v1` responses, `api/*.json` artifacts) | **ODbL 1.0** feed with **CC0 1.0** submissions | derived from the ODbL feed; attribution and the licence block ship in `/v1/meta` and the export manifest |
 | Fare matrices (`data/fares/`) | government public information, transcribed | LTFRB / LRTA / LRMC / MRT-3; effectivity dates always displayed |
 | Documentation (`docs/` and the project Markdown guides) | **CC BY 4.0** | includes the screenshots |
 
@@ -173,9 +208,17 @@ CI (`.github/workflows/licence-gate.yml`).
 - **Mapping gaps.** OSM/GTFS coverage is uneven outside Metro Manila; the data
   page shows the datasets that exist rather than implying national completeness.
 - **The community layer is new.** The submission registry ships empty: a route
-  reaches the map only after a rider submits it and a maintainer verifies the
-  evidence, and a rider fare observation is reviewed against the published
-  matrix rather than priced straight from the submission.
+  reaches the map only after a rider submits it, a moderator verifies the
+  evidence, and an operator exports, commits and builds the row. A rider fare
+  observation is reviewed against the published matrix rather than priced
+  straight from the submission.
+- **Approval is not instant publication.** An approved submission appears in the
+  app only after the export is committed, the data build runs and (on the hosted
+  platform) the artifacts are uploaded to R2. The status page states this.
+- **No rider accounts.** There is no app login for riders: submissions are
+  anonymous, protected by a bot check, quotas and human review, and the manage
+  token is the only credential to view or withdraw a submission. Moderators sign
+  in through Cloudflare Access in the hosted deployment.
 
 ## Contributing
 

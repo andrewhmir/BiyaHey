@@ -1,34 +1,61 @@
 # HTTP API reference
 
-The BiyaHey! BFF is a Fastify service in `services/api/` that the PWA calls for
-search, itineraries, fares, data provenance and the /contribute sketch path. This page is the complete HTTP
-contract: endpoints, request and response fields, error codes, caching and the
-diagnostic headers on `/plan`. The system context is in
-[ARCHITECTURE.md](ARCHITECTURE.md); to run the service locally see
-[DEVELOPMENT.md](DEVELOPMENT.md).
+This page is the complete HTTP contract of the BiyaHey! API in both deployment
+shapes: the Fastify BFF (`services/api/`, self-hosted) and the Cloudflare Worker
+(`services/worker/`, hosted platform). The system context is in
+[ARCHITECTURE.md](ARCHITECTURE.md); to run a stack locally see
+[DEVELOPMENT.md](DEVELOPMENT.md); the Cloudflare runbook is
+[CLOUDFLARE.md](CLOUDFLARE.md).
+
+## Two origins, one contract
+
+The PWA inlines one `VITE_API_URL`, so the same screens work against either
+shape. The difference is the path prefix: the self-hosted BFF answers at the
+root, while the Worker answers under `/api` and proxies the planner paths to the
+BFF.
+
+| Surface | Self-hosted BFF | Hosted Worker |
+|---|---|---|
+| Planner and search | `/plan`, `/search`, `/route-sketch`, `/reverse-geocode` | `/api/plan`, `/api/search`, `/api/route-sketch`, `/api/reverse-geocode` (proxied to the VPS BFF) |
+| Provenance, fares, route catalogue | `/sources`, `/fares/*`, `/routes` | `/api/sources`, `/api/fares/*`, `/api/routes` (native, from bundled data and R2) |
+| Anonymous submissions and media | — | `/api/submissions*`, `/api/media/:photoId` |
+| Moderation, API keys, registry export | — | `/api/admin/*` |
+| Developer data API | — | `/api/v1/*` |
+
+The sections below use the path of the service that owns the surface: BFF routes
+are written without a prefix (the self-hosted shape), and platform routes are
+written as the Worker serves them under `/api`. Add `/api` to a BFF path when
+calling it through the Worker.
 
 ## Base URL and versioning
 
-The BFF listens on `PORT` (default `8787`), so a local deployment answers at
-`http://localhost:8787`. The PWA inlines `VITE_API_URL` at build time; the
-compose BFF reaches the router over `MOTIS_URL` and reads data from
-`BIYAHEY_DATA_DIR`.
+- **BFF**: listens on `PORT` (default `8787`), so a local self-hosted deployment
+  answers at `http://localhost:8787`. It reaches the router over `MOTIS_URL` and
+  reads data from `BIYAHEY_DATA_DIR`.
+- **Worker**: `wrangler dev` serves `:8788`; a deployment serves one custom
+  domain that also hosts the PWA, so `/api/*` is the API and everything else is
+  the app. `PUBLIC_ORIGIN` is that origin.
+- **PWA base**: `VITE_API_URL` is inlined at build time — `http://localhost:8787`
+  for the BFF, `http://localhost:8788/api` to exercise the Worker locally, or
+  `/api` when the same origin serves both (the preview server and the Cloudflare
+  deployment).
 
-There is no authentication, no URL version prefix and no user state. The wire
-contract is versioned per response: `POST /plan` returns `"v": 1`. New optional
-fields are added without bumping `v`; a client must ignore fields it does not
-know and treat an absent optional field as "not applicable" (never as `false`).
-A breaking change would need a new version.
+The planner contract is versioned per response: `POST /plan` returns `"v": 1`.
+New optional fields are added without bumping `v`; a client must ignore fields it
+does not know and treat an absent optional field as "not applicable" (never as
+`false`). The developer API is versioned in its path (`/v1`) and by its
+`/v1/meta` response. A breaking change needs a new version.
 
-All successful responses are JSON. `GET /sources` and `GET /fares/status`
-explicitly send `application/json; charset=utf-8`; the other routes use
-Fastify's JSON content type. Send `Content-Type: application/json` on `POST`
-requests.
+All successful responses are JSON except the media, GTFS and YAML responses noted
+below. `GET /sources` and `GET /fares/status` explicitly send
+`application/json; charset=utf-8`; the other routes use the framework's JSON
+content type. Send `Content-Type: application/json` on `POST` requests; the
+photo upload is the one `multipart/form-data` endpoint.
 
 ## CORS
 
-The PWA is served from a different origin than the BFF, so cross-origin access
-is an explicit allow-list:
+**Self-hosted BFF.** The PWA is served from a different origin than the BFF, so
+cross-origin access is an explicit allow-list:
 
 | Setting | Value |
 |---|---|
@@ -43,6 +70,16 @@ An unlisted origin receives no `Access-Control-Allow-Origin` header. The request
 may still execute on the server, but the browser blocks the response, which is
 what stops an unrelated page from reading plan responses. A preflight
 `OPTIONS /plan` from an allowed origin answers `204` with the CORS headers.
+
+**Cloudflare Worker.** In production the PWA and the API share one origin, so the
+app needs no CORS at all. Other browser origins are handled differently by
+surface:
+
+| Surface | `Access-Control-Allow-Origin` | Notes |
+|---|---|---|
+| `/api/v1/*` | `*` for `GET`/`HEAD` | Public read-only data; the rate-limit and validator headers are exposed so a browser can report quota and revalidate with `If-None-Match` |
+| Everything else under `/api/*` | `PUBLIC_ORIGIN` plus the two Vite dev origins | An allow-list like the BFF's, never a wildcard; preflight answers `204` |
+| Submission writes | Same allow-list | The PWA is same-origin in production; a self-hosted web build against the Worker must be in `PUBLIC_ORIGIN` |
 
 ## Caching
 
@@ -60,22 +97,45 @@ strong spelling of the tag, a comma-separated list or `*` also matches. A
 different representation is resent in full. `/health`, `/search`, `/plan`,
 `/route-sketch` and `/fares/quote` are not cached.
 
+On Cloudflare the same policy applies to `/api/sources`, `/api/fares/status` and
+`/api/routes`, served natively by the Worker. Platform additions:
+
+| Route | `Cache-Control` | Validator |
+|---|---|---|
+| `/api/v1/*` (all GETs) | `public, max-age=300` | Weak `ETag`; `If-None-Match` answers `304` with the freshness policy kept |
+| `/api/media/:photoId` (approved) | `public, max-age=31536000, immutable` | Strong `ETag` from the sanitized bytes' SHA-256; supports `HEAD` and a single byte range |
+| `/api/admin/photos/:photoId` | `private, no-store` | None; pending evidence is moderator-only |
+
 ## Errors
 
-Every error uses the same body shape:
+Every error uses the same body shape, in both shapes:
 
 ```json
 { "error": { "code": "INVALID_BODY", "message": "Invalid request body: origin.lat: must be between -90 and 90" } }
 ```
 
+A `429` also carries `retryAfterSeconds` in the body and a `Retry-After`
+header (seconds). The Worker reuses the BFF's codes and adds the platform codes
+below; a client can branch on `code` regardless of which service answered.
+
 | Code | Status | When it is returned |
 |---|---|---|
-| `INVALID_BODY` | `400` | A body or query parameter fails validation: malformed coordinates, a missing field, an impossible `today`, a malformed `near`, a `p2p` quote without `routeFare`, or a body Fastify cannot parse |
+| `INVALID_BODY` | `400` | A body or query parameter fails validation: malformed coordinates, a missing field, an impossible `today`, a malformed `near`, a `p2p` quote without `routeFare`, an unknown queue cursor, a decision missing its method/note, a filled honeypot, or a body the service cannot parse |
 | `INVALID_MODE` | `400` | `POST /fares/quote` names a `mode` the fare engine cannot price |
 | `UNKNOWN_SOURCE` | `422` | An itinerary cites a source id that is not in the active provenance registry. This is a contract guard, not a normal client error |
-| `ROUTER_UNAVAILABLE` | `502` | The BFF could not reach MOTIS, the request timed out, MOTIS answered `5xx`, or its body was empty or not JSON |
+| `ROUTER_UNAVAILABLE` | `502` | The BFF could not reach MOTIS, the request timed out, MOTIS answered `5xx`, or its body was empty or not JSON. The Worker also returns this for a Tunnel/network failure or timeout on a proxied planner path |
 | `ROUTER_ERROR` | `502` | MOTIS answered a `4xx`; the upstream status and detail are included in the message for operators |
 | `INVALID_REQUEST` | `400` | Any other Fastify-raised `4xx` error that is not one of the cases above, for example an unsupported request media type |
+| `NOT_FOUND` | `404` | The submission, photo, route, API key or API route does not exist, or is not visible to this caller (a pending photo is `404` publicly; a submission with a wrong token is `401`, never disclosed) |
+| `RATE_LIMITED` | `429` | A quota or rate limit was hit; the body carries `retryAfterSeconds` and the response a `Retry-After` header |
+| `TURNSTILE_FAILED` | `403` | A submission create did not present a valid Turnstile token, the deployment is missing its secret, or the bot check could not be completed |
+| `UNAUTHORIZED` | `401` | A manage token or developer API key did not authenticate, or the Cloudflare Access session is missing/invalid |
+| `FORBIDDEN` | `403` | Authenticated but not allowed: the Access email has no role, the role is insufficient (moderator for an admin action), or the client/email is blocklisted |
+| `UPLOAD_INVALID` | `400` | A photo upload is not valid: wrong multipart shape, a file over 8 MiB, too many/few files, a duplicate photo, an unsupported or spoofed extension/declared type, or dimensions outside the limits |
+| `UNSUPPORTED_MEDIA` | `415` | A photo's magic bytes are not JPEG, PNG or WebP |
+| `SUBMISSION_CLOSED` | `409` | The submission is already decided (or withdrawn) and the action can no longer change it |
+| `TOKEN_INVALID` | `401` | The manage token is missing or wrong; the same code covers both so a guesser cannot distinguish a real id |
+| `SERVICE_NOT_READY` | `503` | The deployment lacks a binding or configuration it needs: Cloudflare Access is not configured, or the requested `/v1` artifact is not published in R2 yet. An expected state, not a server bug |
 | `INTERNAL_ERROR` | `500` | An unhandled failure. The message is always the opaque `Unexpected server error`, so internals do not leak |
 
 Error responses are not cached. Treat the diagnostic headers as meaningful only
@@ -633,10 +693,438 @@ curl -fsS 'http://localhost:8787/fares/status?today=2026-11-01'
 The response is cached per date/staleness outcome with an ETag, as described in
 the caching section above. An invalid `today` is `400 INVALID_BODY`.
 
+## Platform API (Cloudflare Worker)
+
+The hosted platform API adds anonymous submissions, evidence media, Access-gated
+moderation and the developer data API. It shares the error envelope, the
+`/api/sources`, `/api/fares/*` and `/api/routes` payloads, and the four proxied
+planner paths described above with the self-hosted contract.
+
+### Anonymous submissions
+
+#### `POST /api/submissions`
+
+Creates a submission. There is no account; the response's manage token is the
+only credential. The body is JSON:
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | `"route-add"` or `"route-correction"` | yes | What the rider is submitting |
+| `route` | object | `route-add` | The full route row: `code`, `name`, `mode`, `endpoints` (exactly two), `via_roads`, `stop_landmarks` (at least two), `headway_peak_min`, `headway_offpeak_min`, `typical_length_km`, `operator` |
+| `patch` | object | `route-correction` | `target: { code, mode }` plus `fields` with at least one changed field from the route row (same field names) |
+| `evidence_url` | string | no | An `https://` URL; optional on create, but a submission needs a URL or a later photo before it can be approved |
+| `notes` | string | no | 1–2000 characters; fare observations belong here and are reviewed, not applied |
+| `contributor` | string | no | Public handle, 1–80 characters |
+| `contact_email` | string | no | Optional email for moderation follow-up only; never exported or shown publicly |
+| `turnstileToken` | string | when the bot check is enforced | The token from the `/contribute` Turnstile widget |
+| `website` | string | no | Hidden honeypot; a real browser leaves it empty, and a non-empty value is rejected |
+
+Route codes are 2–8 uppercase letters or digits; modes are `jeepney`,
+`uv-express` or `bus`. Unknown strict fields inside `route`/`patch` are rejected
+rather than dropped, so a typo cannot silently lose data. After validating the
+body, the Worker checks the honeypot first, then the blocklist, Turnstile, the
+quotas, the 24-hour duplicate window, and finally stores the row.
+
+```bash
+curl -sS -X POST "$APP/api/submissions" \
+  -H 'Content-Type: application/json' \
+  -d '{"kind":"route-add","route":{"code":"T2114","name":"Almar–Ever Gotesco","mode":"jeepney","endpoints":["Almar","Ever Gotesco"],"via_roads":["EDSA"],"stop_landmarks":["Almar","Ever Gotesco"],"headway_peak_min":5,"headway_offpeak_min":8,"typical_length_km":7.2,"operator":null},"evidence_url":"https://example.org/notice","contributor":"rider"}'
+```
+
+`201 Created`:
+
+```json
+{
+  "id": "sub-20261201-3f9a1c2b7d4e",
+  "manageToken": "…32 random bytes, base64url…",
+  "statusPath": "/s/sub-20261201-3f9a1c2b7d4e?token=…"
+}
+```
+
+Only `sha256(manageToken)` is stored, and the plaintext token is never returned
+again. Store it or lose the submission. Errors: `400 INVALID_BODY` (schema or
+honeypot), `403 TURNSTILE_FAILED`, `403 FORBIDDEN` (blocklisted IP/email),
+`429 RATE_LIMITED` with `retryAfterSeconds` (quota or duplicate — the message
+names the existing submission), `503 SERVICE_NOT_READY` if the D1 binding is
+missing.
+
+#### `GET /api/submissions/:id?token=…`
+
+Reads the rider's own status. The manage token travels in the query string or an
+`Authorization: Bearer <manageToken>` header. The response never includes the
+payload, the photos, the contact email or another submission's data:
+
+```json
+{
+  "id": "sub-20261201-3f9a1c2b7d4e",
+  "status": "pending",
+  "kind": "route-add",
+  "submittedAt": "2026-12-01T09:12:44.118Z",
+  "decidedAt": "2026-12-02T02:00:00.000Z",
+  "decisionNote": "Verified against the operator's route board."
+}
+```
+
+`decidedAt` and `decisionNote` are present only when they exist. `status` is one
+of `pending`, `approved`, `rejected`, `changes_requested`, `withdrawn`.
+Errors: `401 TOKEN_INVALID` (missing or wrong token), `404 NOT_FOUND` (unknown
+id; the token is checked after the lookup, before any content), `429
+RATE_LIMITED` on the per-IP status quota.
+
+#### `POST /api/submissions/:id/withdraw`
+
+Closes a submission that is still `pending`. The token may be in the query, an
+`Authorization: Bearer` header, or an optional JSON body `{ "token": "…" }`.
+
+```bash
+curl -sS -X POST "$APP/api/submissions/$ID/withdraw?token=$TOKEN"
+```
+
+`200 OK` in both the first call and a repeat: `{ "status": "withdrawn" }`. A
+decision that already happened is `409 SUBMISSION_CLOSED`; a bad token is `401
+TOKEN_INVALID`; an unknown id is `404 NOT_FOUND`. Withdrawal is terminal and
+keeps the row in the audit trail.
+
+### Evidence media
+
+#### `POST /api/submissions/:id/photos`
+
+Attaches one or more evidence photos to a submission that is `pending` or
+`changes_requested`. The body is `multipart/form-data` with one or more `photos`
+files; the manage token travels in the query or an `Authorization: Bearer`
+header. The upload is all-or-nothing per request: everything is validated,
+sanitized and re-probed before the first write, so a rejected request stores
+nothing.
+
+```bash
+curl -sS -X POST "$APP/api/submissions/$ID/photos" \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "photos=@terminal.jpg" -F "photos=@vehicle.png"
+```
+
+`201 Created`:
+
+```json
+{
+  "photos": [
+    { "id": "photo-…", "width": 1200, "height": 1600, "bytes": 184320, "mime": "image/jpeg", "position": 0 }
+  ]
+}
+```
+
+Limits (all enforced server-side):
+
+| Rule | Value |
+|---|---|
+| Formats | JPEG, PNG or WebP, detected by magic bytes; the declared type and filename extension must agree |
+| Per-file size | 8 MiB or less |
+| Dimensions | At least 64 px on each side; at most 40 megapixels |
+| Per submission | 5 photos and 40 MiB total |
+| Per IP | 30 photos per day (one unit per file) |
+| Duplicates | The same SHA-256 twice in one submission, or already attached, is rejected |
+
+Each accepted image is metadata-stripped (EXIF/GPS, PNG text chunks, WebP EXIF),
+the sanitized bytes are re-probed, and only those bytes are stored in R2; the
+original is never kept. The PWA additionally compresses to at most 1600 px JPEG
+before upload, but the server does not rely on that. Errors: `400
+UPLOAD_INVALID`, `415 UNSUPPORTED_MEDIA`, `401 TOKEN_INVALID`, `404 NOT_FOUND`,
+`409 SUBMISSION_CLOSED`, `429 RATE_LIMITED`, `503 SERVICE_NOT_READY` when the R2
+binding is absent.
+
+#### `GET|HEAD /api/media/:photoId`
+
+The public delivery route for an approved submission's photo. It answers `404`
+for a pending, rejected or unknown photo but serves the safe bytes for an
+approved one:
+
+```
+200 OK
+content-type: image/jpeg
+x-content-type-options: nosniff
+content-security-policy: default-src 'none'
+cache-control: public, max-age=31536000, immutable
+accept-ranges: bytes
+etag: "<sha256 of the sanitized bytes>"
+```
+
+Supports `If-None-Match` (`304`), `HEAD`, and a single byte range (`206` with
+`Content-Range`; an unsatisfiable range is `416`). There is no `POST`, no
+directory listing and no way to address the original upload.
+
+### Moderation API (`/api/admin/*`)
+
+Moderators sign in through Cloudflare Access in front of `/moderate*` and
+`/api/admin/*`. The Worker verifies the `Cf-Access-Jwt-Assertion` itself against
+the team JWKS (`https://<team-domain>/cdn-cgi/access/certs`), checks the
+application audience, and maps the verified email to a role. A bare email header
+is never trusted; the documented development bypass is
+`x-biyahey-dev-email`, accepted only when `ENVIRONMENT=development`.
+
+| Role | Can do |
+|---|---|
+| `moderator` | List the queue, read a submission and its evidence, record a decision, add a blocklist entry |
+| `admin` | Everything a moderator can do, plus list/create/revoke developer API keys and download the community registry export |
+
+Errors: `401 UNAUTHORIZED` (no/invalid/expired/wrong-audience JWT), `403
+FORBIDDEN` (valid identity, no role, or a moderator calling an admin route), `503
+SERVICE_NOT_READY` (Access team domain or audience not configured).
+
+#### `GET /api/admin/me`
+
+```json
+{ "email": "moderator@example.org", "role": "moderator" }
+```
+
+#### `GET /api/admin/queue`
+
+Cursor-paginated, newest first. Query: `status` (a submission status; default
+`pending`), `limit` (1–50; default 20), `cursor` (the previous page's
+`nextCursor`).
+
+```json
+{
+  "items": [
+    {
+      "id": "sub-20261201-3f9a1c2b7d4e",
+      "kind": "route-add",
+      "status": "pending",
+      "submittedAt": "2026-12-01T09:12:44.118Z",
+      "contributor": "rider",
+      "evidenceUrl": "https://example.org/notice",
+      "photoCount": 2,
+      "code": "T2114",
+      "mode": "jeepney",
+      "name": "Almar–Ever Gotesco"
+    }
+  ],
+  "nextCursor": "eyJzdWJtaXR0ZWRBdCI6…"
+}
+```
+
+`nextCursor` is `null` on the last page. An unknown status or malformed cursor is
+`400 INVALID_BODY`.
+
+#### `GET /api/admin/submissions/:id`
+
+The full moderation detail:
+
+```json
+{
+  "id": "sub-20261201-3f9a1c2b7d4e",
+  "kind": "route-add",
+  "status": "pending",
+  "submittedAt": "2026-12-01T09:12:44.118Z",
+  "decidedAt": null,
+  "decisionNote": null,
+  "contributor": "rider",
+  "evidenceUrl": "https://example.org/notice",
+  "notes": "Peak-hour frequency is higher.",
+  "payload": { "route": { "code": "T2114", "name": "…", "mode": "jeepney", "…": "…" } },
+  "photos": [{ "id": "photo-…", "width": 1200, "height": 1600, "bytes": 184320, "mime": "image/jpeg", "position": 0 }],
+  "events": [{ "action": "submitted", "actorEmail": "anonymous-contributor", "actorRole": "contributor", "note": null, "createdAt": "2026-12-01T09:12:44.118Z" }]
+}
+```
+
+`payload` is the parsed route/patch object, never a raw string. `events` is the
+append-only audit trail, oldest first.
+
+#### `POST /api/admin/submissions/:id/decision`
+
+Records a decision. The body:
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `action` | `"approve"`, `"reject"` or `"request_changes"` | yes | The decision |
+| `note` | string | optional for `reject`/`request_changes` (the `/moderate` form asks for one); required for `approve`, at least 10 characters | Why, and what evidence it rests on |
+| `method` | `field-observation`, `official-notice`, `second-source` or `maintainer-review` | `approve` | How the evidence was verified |
+
+`approve` also requires the submission to have an evidence URL or at least one
+photo, because the registry export cannot represent a verified row without
+evidence. Only a `pending` or `changes_requested` submission can be decided.
+`200 OK`: `{ "status": "approved" }` (or `rejected` / `changes_requested`). Every
+decision appends to `moderation_events`; a decided submission answers `409
+SUBMISSION_CLOSED` on a second attempt.
+
+#### `GET /api/admin/photos/:photoId`
+
+Streams the sanitized bytes of a pending photo to an authenticated moderator with
+`cache-control: private, no-store`. `404` for an unknown photo or a missing R2
+object.
+
+#### `POST /api/admin/blocklist`
+
+Adds a blocklist entry. The value is hashed with the same pepper as submission
+data and the raw value is never stored.
+
+```json
+{ "kind": "ip", "value": "203.0.113.7", "reason": "Repeated fabricated submissions" }
+```
+
+`kind` is `ip`, `email` or `device`; `value` 1–320 characters; `reason` optional.
+`201 Created`: `{ "id": "blk-…", "kind": "ip", "createdAt": "…" }`.
+
+#### Developer API keys (admin only)
+
+| Method and path | Body | Response |
+|---|---|---|
+| `GET /api/admin/api-keys` | — | `{ "keys": [{ "id", "name", "keyPrefix", "tier", "ownerEmail", "createdAt", "lastUsedAt", "revokedAt" }] }` |
+| `POST /api/admin/api-keys` | `{ "name", "tier"?, "ownerEmail"? }` | `201 { "id", "name", "tier", "keyPrefix", "key", "createdAt" }` — `key` is the plaintext `bk_live_…` value, returned exactly once |
+| `POST /api/admin/api-keys/:id/revoke` | — | `{ "id", "revokedAt" }`; a revoked key stops authenticating immediately |
+
+`tier` is `developer` (default) or `partner`. Only the SHA-256 of
+`key + API_KEY_PEPPER` is stored. A moderator calling these routes gets `403
+FORBIDDEN`; an unknown key id on revoke is `404 NOT_FOUND`.
+
+#### `GET /api/admin/community/export` (admin only)
+
+Downloads the approved rows as registry YAML
+(`content-type: application/yaml`, `content-disposition: attachment;
+filename="route-submissions.yaml"`). Every row is mapped to the committed
+registry schema as `status: verified` with a `verification` block
+(`verified_at`, `verified_by`, `method`, `note`); only `approved` rows are
+included, and the whole file is validated against the registry schema before it
+is returned. The file header points at [COMMUNITY-ROUTES.md](COMMUNITY-ROUTES.md).
+A row that cannot be represented (no evidence, bad `PUBLIC_ORIGIN`) answers `500
+INTERNAL_ERROR` with a message the operator can act on rather than handing out a
+file the data build would reject. Pending, rejected, changes-requested and
+withdrawn rows never appear.
+
+### Developer data API (`/api/v1`)
+
+A versioned, read-only API for the published data. It exposes the route
+catalogue, stops, fares and provenance from the build artifacts, plus bulk
+exports and an OpenAPI 3.1 document. It never exposes the planner, never writes,
+and needs no account for anonymous use.
+
+#### Authentication and rate limits
+
+Every `/v1` GET works anonymously. An optional key raises the limit:
+
+| Caller | Limit | How |
+|---|---|---|
+| Anonymous | 120 requests/minute per peppered IP hash | No header |
+| `developer` tier | 600 requests/minute per key | `Authorization: Bearer bk_live_…` |
+| `partner` tier | 3000 requests/minute per key | `Authorization: Bearer bk_live_…` |
+
+Keys are issued by an admin (above). A key that does not start with `bk_live_`, an
+unknown key and a revoked key all answer `401 UNAUTHORIZED`; unknown and revoked
+share the same message, so a caller cannot tell an issued key from a guessed one.
+Every response carries:
+
+```
+X-RateLimit-Limit: <600>
+X-RateLimit-Remaining: <n after this request>
+X-RateLimit-Reset: <seconds until the fixed window rolls over>
+```
+
+An exhausted caller gets `429 RATE_LIMITED` with `Retry-After`. Limits are
+fixed-window counters in D1; Cloudflare WAF rate rules are the outer layer, not a
+replacement.
+
+#### Caching, CORS and conditional requests
+
+Every GET sends `Cache-Control: public, max-age=300` and a weak `ETag`; an
+`If-None-Match` match answers a bodyless `304` while keeping both headers. The
+CORS response is `Access-Control-Allow-Origin: *` for `GET`/`HEAD`, with `ETag`
+and the rate-limit headers exposed, because this is public read-only data. A
+preflight answers `204` with `GET, HEAD, OPTIONS` and the `If-None-Match, Accept`
+request headers.
+
+#### Pagination
+
+List endpoints share one envelope:
+
+```json
+{
+  "data": [ … ],
+  "pagination": { "limit": 100, "next_cursor": "MTAw", "total": 611 }
+}
+```
+
+`limit` is 1–500 (default 100), `next_cursor` is an opaque value to pass back as
+`cursor` (`null` on the last page), and `total` counts the rows matching the
+filter before pagination.
+
+#### Endpoints
+
+| Method and path | Returns |
+|---|---|
+| `GET /api/v1/meta` | API version, OpenAPI location, build id, licences and attribution, rate limits, endpoint list |
+| `GET /api/v1/sources` | The provenance registry rows (same as `/api/sources`) |
+| `GET /api/v1/routes?mode=&q=&limit=&cursor=` | The paginated route catalogue; `mode` is an exact filter, `q` a case-insensitive substring of code or name |
+| `GET /api/v1/routes/:routeId` | One catalogue row, or `404` |
+| `GET /api/v1/stops?q=` or `?lat=&lon=&radius=` | The paginated stop list by name, or the stops within a radius, nearest first and carrying `distance_m` |
+| `GET /api/v1/fares` | The published fare matrix, served verbatim from the build artifact |
+| `GET /api/v1/exports/gtfs.zip` | The published GTFS feed (`application/zip`, ODbL) |
+| `GET /api/v1/exports/routes.json` | The full route catalogue without filtering |
+| `GET /api/v1/exports/stops.json` | The full stop list without filtering |
+| `GET /api/v1/exports/manifest.json` | Build metadata, licences, source ids and each artifact's path, size and SHA-256 |
+| `GET /api/v1/openapi.json` | The OpenAPI 3.1 document describing every `/v1` operation |
+
+Row shapes:
+
+| Row | Fields |
+|---|---|
+| Route | `routeId`, `code`, `name`, `mode`, `endpoints`: a two-string array or `null` |
+| Stop | `id`, `name`, `lat`, `lon`, `modes` (vehicle families that call there, possibly empty); proximity results add `distance_m` |
+
+`/v1/meta` (abbreviated):
+
+```json
+{
+  "api": "biyahey",
+  "version": "1",
+  "openapi": "/v1/openapi.json",
+  "data": { "build_id": "…" },
+  "licences": {
+    "feed": { "spdx": "ODbL-1.0", "url": "https://opendatacommons.org/licenses/odbl/1-0/" },
+    "community_submissions": { "spdx": "CC0-1.0", "url": "https://creativecommons.org/publicdomain/zero/1.0/" },
+    "attribution": "© OpenStreetMap contributors — data available under the Open Database License (ODbL) 1.0"
+  },
+  "rate_limits": { "window": "minute", "anonymous": 120, "developer": 600, "partner": 3000 },
+  "endpoints": ["/v1/meta", "/v1/sources", "/v1/routes", "…"]
+}
+```
+
+`/v1` paths are documented relative to the API base: through the Worker the full
+path is `/api/v1/…`, and the OpenAPI document declares `servers[0].url = "/api"`.
+The build artifacts live in the R2 `EXPORTS` bucket under `gtfs.zip`,
+`route-index.json` and `api/{routes,stops,fares,manifest}.json`; the route
+catalogue is read from `api/routes.json`. Before the first upload — or if a
+binding is missing — the affected endpoint answers `503 SERVICE_NOT_READY` with
+the expected artifact key instead of a `500`: "not built yet" is an expected
+state, not a bug. The planner is deliberately not part of `/v1`.
+
+The data licences are stated in machine-readable form: the feed is **ODbL-1.0**,
+rider submissions are **CC0-1.0**, the code is MIT, and the required OSM
+attribution appears in `/v1/meta` and in the export manifest.
+
+### Platform rate limits and quotas
+
+The D1 counters below are the hard backstop; Cloudflare WAF rate rules sit in
+front. Subjects are peppered IP hashes except for keyed `/v1` calls, which are
+counted per key id.
+
+| Bucket | Limit |
+|---|---|
+| Submission create | 5 per hour and 20 per day per IP hash |
+| Duplicate report (same kind, code, mode and endpoints) | Rejected for 24 hours after the first |
+| Photo upload | 30 per day per IP hash (one unit per file); at most 5 photos and 40 MiB per submission |
+| Status lookup | 60 per hour per IP hash |
+| `/v1` anonymous | 120 per minute per IP hash |
+| `/v1` keyed | 600 per minute (`developer`), 3000 per minute (`partner`) |
+| `/api/admin/*` | None in D1; Cloudflare Access is the gate |
+
+A quota rejection is `429 RATE_LIMITED` with `retryAfterSeconds` and a
+`Retry-After` header, and the rejected attempt still counts. The Worker's planner
+proxy only forwards the four planner paths; an upstream `401`/`403` from the VPS
+planner gate passes through unchanged, while a network failure or timeout becomes
+`502 ROUTER_UNAVAILABLE`.
+
 ## Curl smoke test
 
-With the compose stack up (`docker compose up -d --wait`) and the BFF on
-`:8787`:
+Self-hosted shape — with the compose stack up (`docker compose up -d --wait`)
+and the BFF on `:8787`:
 
 ```bash
 BASE=http://localhost:8787
@@ -672,6 +1160,36 @@ etag=$(curl -sS -D - -o /dev/null "$BASE/sources" | tr -d '\r' | awk -F': ' 'tol
 curl -sS -o /dev/null -w '%{http_code}\n' -H "If-None-Match: $etag" "$BASE/sources"
 ```
 
+Hosted platform shape — with the Worker in `wrangler dev` on `:8788` (local D1
+and R2, no account needed):
+
+```bash
+APP=http://localhost:8788
+
+# Liveness and the native data routes
+curl -fsS "$APP/api/health"
+curl -fsS "$APP/api/sources" | head -c 400
+
+# Create a submission; development has no Turnstile secret, so no widget token is needed
+curl -fsS -X POST "$APP/api/submissions" -H 'Content-Type: application/json' \
+  -d '{"kind":"route-add","route":{"code":"T2114","name":"Almar–Ever Gotesco","mode":"jeepney","endpoints":["Almar","Ever Gotesco"],"via_roads":["EDSA"],"stop_landmarks":["Almar","Ever Gotesco"],"headway_peak_min":5,"headway_offpeak_min":8,"typical_length_km":7.2,"operator":null},"evidence_url":"https://example.org/notice"}'
+
+# Read the status with the token from the create response
+curl -fsS "$APP/api/submissions/$ID?token=$TOKEN"
+
+# Moderation: the development Access bypass stands in for a Cloudflare Access session
+curl -fsS -H 'x-biyahey-dev-email: moderator@example.com' "$APP/api/admin/queue"
+
+# Developer API: meta is public; the data endpoints are 503 until a build is in R2
+curl -fsS "$APP/api/v1/meta"
+curl -sS -o /dev/null -w '%{http_code}\n' "$APP/api/v1/routes"   # 503 before r2-sync, 200 after
+```
+
+The development bypass header only works with `ENVIRONMENT=development`; in a
+deployment, `/moderate` and `/api/admin/*` are behind Cloudflare Access and the
+Worker verifies the forwarded JWT itself.
+
 The live golden and routing suites do the same checks with assertions; they are
 integration-tagged and need a running stack. See [TESTING.md](TESTING.md) and
-`npm run test:integration`.
+`npm run test:integration`. The Worker suite and the platform e2e flow exercise
+the platform equivalents offline.

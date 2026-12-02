@@ -15,16 +15,19 @@ For local setup (ports, env vars, the data build) see
 | Layer | Tool | Runs in `npm run ci`? | Needs a stack? |
 |---|---|---|---|
 | Unit / offline | Vitest (node environment) | yes | no |
+| Worker (Miniflare) | Vitest + Miniflare + esbuild | yes | no |
 | Live integration | Vitest, `integration` tag | no | yes — BFF + MOTIS |
 | Browser e2e | Playwright | no | yes — Vite + BFF + MOTIS |
+| Platform e2e | Playwright + a Miniflare Worker server | no | no — local Worker |
 | Data pipeline | pytest (Python 3.10) | separate licence-gate job | no (committed fixtures) |
 | Data validation | `node scripts/validate-data.mjs` | yes | no |
 | Fare staleness | `node scripts/check-fares.mjs` | yes | no |
+| Docs gate | `node scripts/check-docs.mjs` | yes | no |
 | Load audit | `node scripts/perf-audit.mjs` | no | a served build |
 
-`npm run ci` is the offline gate: lint → typecheck → unit tests → data
-validation → fare staleness. Everything that needs a server is deliberately
-manual or belongs to a live-stack job.
+`npm run ci` is the offline gate: lint → regenerate the Worker's bundled data →
+typecheck → unit tests → data validation → fare staleness → docs. Everything
+that needs a server is deliberately manual or belongs to a live-stack job.
 
 ## Unit / offline tests
 
@@ -74,6 +77,42 @@ pass a `motisFetch` slot that returns a recorded fixture.
   (`mkdtempSync`) and clean up afterwards, so they never write into the repo.
 - The web community test reads the committed registry schema, so a schema change
   fails the builder test instead of drifting.
+
+## Worker tests (Miniflare)
+
+The Cloudflare Worker (`services/worker/`) has its own suite, included in the
+root `npm test` run and kept as an explicit CI step so a Miniflare failure is
+visible on its own. It is fully offline: no Cloudflare account, no network and
+no browser.
+
+```bash
+npm test --workspace @biyahey/worker     # the Worker suite only
+npx vitest run services/worker/test      # the same files by path
+npx tsc -p services/worker --noEmit      # typecheck (also in root typecheck)
+```
+
+The harness ([`test/helpers/worker.ts`](../services/worker/test/helpers/worker.ts))
+bundles `src/index.ts` with esbuild (same conditions as the deployed Worker),
+runs it inside Miniflare with real local D1 and R2 bindings, and applies the
+committed migration SQL by splitting it into statements, because D1's `exec()` is
+line-based. Two details matter when changing it: the bundle module path must be
+absolute (workerd rejects a relative `index.js`), and the compatibility date is
+pinned to `2026-08-06` in both `wrangler.toml` and the helper — raise both
+together when the toolchain moves.
+
+| Area | Files | Coverage |
+|---|---|---|
+| App and bindings | `app.test.ts`, `helpers/worker.test.ts` | asset fallback, a D1/R2 round-trip, and the SQL splitter the migrations rely on |
+| Data parity | `sources.test.ts`, `fares.test.ts`, `route-index.test.ts` | the same payloads, cache headers and weak ETags as the BFF; `{routes: []}` when R2 has no catalogue |
+| Planner proxy | `proxy.test.ts` | forwarded path/query/body/headers, the 9-second timeout, and the `502 ROUTER_UNAVAILABLE` envelope |
+| Submissions | `submissions.test.ts`, `submission-schema.test.ts` | stored token hash only, status read and withdraw, quota exhaustion + `Retry-After`, the 24-hour duplicate window, Turnstile and honeypot rejection, blocklist, and schema drift against the committed JSON Schema |
+| Photos and media | `photos.test.ts`, `sanitize.test.ts`, `media.test.ts` | magic-byte/dimension checks, extension spoof rejection, EXIF/GPS and PNG/WebP metadata stripping, per-IP and per-submission quotas, `404` for pending media, range/HEAD and `304` |
+| Moderation | `access.test.ts`, `admin.test.ts`, `export.test.ts` | missing/expired/wrong-audience JWT, role gates (a moderator cannot issue keys), decision + audit row, export validated as registry YAML with only approved rows |
+| Developer API | `v1.test.ts`, `openapi.test.ts` | filters and cursor pagination, neighbour ordering, ETag/`304`, key tiers and revoked keys, rate-limit headers and `429`, `503` when an artifact is absent, OpenAPI 3.1 document coverage |
+| Cross-boundary | `platform-flow.test.ts` | one Miniflare instance runs submit → photo → moderate → approve → export → API key → `/v1`, plus the missing-artifact `503` |
+
+Image fixtures are generated in code (tiny valid PNG/JPEG/WebP bytes), so the
+suite commits no binary assets.
 
 ## Live integration suites
 
@@ -152,6 +191,37 @@ node apps/web/e2e/screenshots.mjs
 It writes real captures into `docs/screenshots/`; `BIYAHEY_BASE_URL` changes the
 target and `BIYAHEY_CHROMIUM` selects a browser executable.
 
+## Platform e2e (Playwright + Miniflare)
+
+The platform screens are verified offline by a second Playwright config,
+[`apps/web/playwright.platform.config.ts`](../apps/web/playwright.platform.config.ts).
+It is deliberately separate from the live-stack config: only
+`platform.spec.ts` matches, and it starts its own servers so the map/plan specs
+can never be pulled in.
+
+- [`scripts/e2e-worker.mjs`](../scripts/e2e-worker.mjs) bundles the real Worker,
+  runs it in Miniflare with D1 and both R2 buckets, applies the committed
+  migrations, and serves it on `http://127.0.0.1:8788` (`E2E_WORKER_PORT`
+  overrides the port). The TCP port is bound only after the migrations, so the
+  health check is a real readiness signal.
+- Playwright also starts Vite on `:5173` with
+  `VITE_API_URL=http://localhost:8788/api`, so the platform client reaches the
+  Worker. The Worker's development Access bypass
+  (`x-biyahey-dev-email: moderator@example.com`) supplies the moderator identity;
+  admin-only checks use `admin@example.com`.
+
+```bash
+npx playwright test --config apps/web/playwright.platform.config.ts
+```
+
+[`apps/web/e2e/platform.spec.ts`](../apps/web/e2e/platform.spec.ts) proves the
+`/developers` documentation, a seeded submission's status page moving from
+pending to approved with the data-build note, the moderation queue/detail and the
+method-plus-note approval rule, admin API-key listing and revocation, the
+unauthorized moderation state, and axe scans of the platform pages. Like the
+live-stack suite it is not a CI job — it needs two servers and browsers — so run
+it by hand before a release.
+
 ## Data pipeline tests (pytest)
 
 The pipeline is Python 3.10+ and is tested offline against committed fixtures.
@@ -174,6 +244,7 @@ runs the same suite on Python 3.10.
 | File | Stage / contract |
 |---|---|
 | [`test_community.py`](../pipelines/tests/test_community.py) | community submissions: pending/verified/rejected handling, correction application, duplicate and missing-target rejection |
+| [`test_api_export.py`](../pipelines/tests/test_api_export.py) | the developer-API artifacts: `api/{routes,stops,fares,manifest}.json` shapes and deterministic order, licence block and feed attribution |
 | [`test_coverage.py`](../pipelines/tests/test_coverage.py) | coverage report: inventory routes present in the built feed, missing ids listed for follow-up |
 | [`test_fares_gtfs.py`](../pipelines/tests/test_fares_gtfs.py) | fare matrix → GTFS `fare_*` tables; unrepresentable fares reported, never invented |
 | [`test_gtfs.py`](../pipelines/tests/test_gtfs.py) | OSM route relations → GTFS core, trip-count arithmetic, dangling members |
@@ -223,10 +294,18 @@ pull request on Node 22:
 
 1. `npm ci`
 2. `npm run lint`
-3. `npm run typecheck`
-4. `npm test`
-5. `npm run validate:data`
-6. `npm run check:fares`
+3. `npm run worker:data` — regenerate the Worker's bundled data from the
+   committed YAML (typecheck and the bundle import it)
+4. `npm run typecheck` — shared, BFF, web and Worker
+5. `npm test` — offline suites, including the Worker's Miniflare tests
+6. `npm test --workspace @biyahey/worker` — the Worker suite as its own step for
+   a readable failure
+7. `npm run validate:data`
+8. `npm run check:fares`
+9. `npm run check:docs`
+10. `npm run build` — the PWA bundle the Worker's assets binding needs
+11. `npm run worker:dry-run` — bundles and validates the Worker config without
+    uploading, and lists its bindings
 
 [`.github/workflows/licence-gate.yml`](../.github/workflows/licence-gate.yml)
 runs only when `data/**`, `pipelines/**` or the workflow itself changes, on
@@ -236,17 +315,26 @@ Python 3.10, from `pipelines/`:
 2. `python -m pytest -q`
 3. `python -m pipeline.cli licence-gate`
 
-**Not in CI:** the Playwright e2e suite, the live Vitest integration suites and
-the load audit. They need the compose stack (or a built, served app) and are run
-by hand before a release or on a machine with the stack available. Keep them
-green locally; do not make a CI job depend on the network.
+The two deployment workflows are manual-only and never part of CI:
+[`deploy.yml`](../.github/workflows/deploy.yml) is a `workflow_dispatch` job in a
+GitHub Environment with required reviewers, and
+[`data-refresh.yml`](../.github/workflows/data-refresh.yml) runs the long data
+build on a self-hosted runner and optionally syncs artifacts to R2.
+
+**Not in CI:** the Playwright e2e suites (live stack and platform), the live
+Vitest integration suites and the load audit. They need servers or browsers and
+are run by hand before a release or on a machine with the stack available. Keep
+them green locally; do not make a CI job depend on the network.
 
 ## How to write a test
 
 - **Name and place**: unit tests are `*.test.ts` next to the module they cover
   (`packages/shared/src/*.test.ts`, `services/api/test/*.test.ts`,
-  `apps/web/src/**/*.test.ts`). Browser flows are `*.spec.ts` under
-  [`apps/web/e2e/`](../apps/web/e2e).
+  `services/worker/test/*.test.ts`, `apps/web/src/**/*.test.ts`). Browser flows
+  are `*.spec.ts` under [`apps/web/e2e/`](../apps/web/e2e). Worker tests start a
+  Miniflare instance through `createTestWorker()` from
+  [`services/worker/test/helpers/worker.ts`](../services/worker/test/helpers/worker.ts)
+  and apply the real migration file; they never reach the network.
 - **No external network in `npm test`**: stub the seam instead. The BFF tests
   inject recorded MOTIS responses through `buildApp({ motisFetch })`; storage
   tests use temp directories; the loopback HTTP test only listens on localhost.
@@ -267,6 +355,11 @@ green locally; do not make a CI job depend on the network.
 - **Pipeline tests**: add an offline test file under `pipelines/tests/`, use the
   committed fixtures (or a `tmp_path` copy of a real data file), and avoid
   `osmium`-free shortcuts that would change the production path.
+- **Worker tests**: use the Miniflare harness, generate tiny image fixtures in
+  code rather than committing binaries, and assert the documented envelope
+  (`code`, `message`, `Retry-After`) rather than prose. A missing artifact is
+  `503 SERVICE_NOT_READY`, not a `500`; seed the `EXPORTS` bucket when a test
+  needs published data.
 - **Run the narrowest thing first**:
   `npx vitest run services/api/test/plan.test.ts`,
   `.venv/bin/python -m pytest tests/test_community.py -q`, or
@@ -290,6 +383,12 @@ Before calling a UI change done, walk through these with the stack running:
 - **Honesty**: no invented live ETA, no fare without its source and effectivity
   date, walk estimates labelled as estimates, unverified community rows never
   reaching the UI.
+- **Platform flow**: submit a route with a photo and an evidence URL, open the
+  status link, withdraw or re-submit as the flow allows, then approve it as a
+  moderator with a verification method and a note; check that the approved row is
+  in the export, that pending/rejected rows are not, and that the status page
+  says an approved route waits for the next data build. Also check `/developers`
+  and the unauthorized `/moderate` state.
 - **PWA**: production build shows the manifest, registers the worker, precaches
   its shell, and installs through the browser's UI.
 - **Desktop**: 1440 px shell keeps the 400 px sidebar, the map beside it, and no
@@ -305,6 +404,11 @@ Run `npm run ci` and the relevant Playwright specs before opening a PR.
 | `/plan` shows the error state, `/sources` still loads | MOTIS is down or has not imported the rebuilt feed. `docker compose up -d --force-recreate --wait routing` after a data rebuild |
 | Browser console CORS error | The web origin is not in the BFF's `CORS_ORIGINS` (default allows `localhost:5173` and `127.0.0.1:5173`) |
 | `npm test` tries to reach HTTP / hangs | An `integration`-tagged suite leaked past the filter; check the `tags` option and rerun `npm test` |
+| `npm test` fails on a missing Worker data module | The Worker imports generated bundled data; `pretest` runs `npm run worker:data`, or run it yourself after changing `data/**/*.yaml` |
+| Worker tests fail to boot or report a module-path error | Miniflare needs an absolute bundle path and the workerd compatibility date pinned in `wrangler.toml` and `test/helpers/worker.ts` must match |
+| A Worker suite returns `503 SERVICE_NOT_READY` unexpectedly | The `EXPORTS`/`MEDIA` R2 binding is absent or the test did not seed the artifact; that status is correct for an unpublished deployment |
+| Platform e2e times out on `:8788` | `scripts/e2e-worker.mjs` did not start (port in use or a bundle error); run it alone and set `E2E_WORKER_PORT` if needed |
+| Platform e2e sees no moderator identity | The Worker must run with `ENVIRONMENT=development` and the request must carry `x-biyahey-dev-email`, which `scripts/e2e-worker.mjs` supports |
 | Live suite silently skips | `API_URL` and/or `MOTIS_URL` are not exported for `npm run test:integration` |
 | Golden test fails on a date | The recorded departure fell outside MOTIS's loaded timetable; the suite retargets to the next 08:00 Asia/Manila, so check the feed was actually rebuilt and reloaded |
 | Playwright: "browser not found" | `npx playwright install chromium`, or set `BIYAHEY_CHROME_PATH` to an existing executable |
