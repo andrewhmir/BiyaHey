@@ -61,8 +61,9 @@ or rebuild after changing one.
 
 | Variable | Default | Used by the app |
 |---|---|---|
-| `VITE_API_URL` | `http://localhost:8787` | BFF origin (`lib/api.ts`); set `/api` when a same-origin proxy serves the BFF |
-| `VITE_COMMUNITY_REPO_URL` | `https://github.com/andrewhmir/BiyaHey` | Repository whose issue tracker receives `/contribute` submissions; point a self-hosted deployment at its own fork |
+| `VITE_API_URL` | `http://localhost:8787` | API origin (`lib/api.ts` and `lib/platform.ts`); set `/api` when the same-origin Worker proxies the API, or the Worker origin in local dev |
+| `VITE_TURNSTILE_SITE_KEY` | unset | Optional Cloudflare Turnstile site key; when set, `/contribute` renders the widget and sends `turnstileToken` |
+| `VITE_COMMUNITY_REPO_URL` | `https://github.com/andrewhmir/BiyaHey` | Repository whose issue tracker receives `/contribute` submissions when the platform API is unreachable; point a self-hosted deployment at its own fork |
 
 There is no issue-reporting environment variable in the current build: nothing in
 `apps/web/src` reads one, and the About-data "report an issue" link is not wired

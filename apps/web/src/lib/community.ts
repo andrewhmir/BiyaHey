@@ -75,8 +75,13 @@ function normaliseCode(code: string): string {
   return code.trim().toUpperCase();
 }
 
-/** Which optional fields a correction actually changes, in schema key spelling. */
-function correctionFields(draft: CommunityDraft): string[] {
+/**
+ * Which optional fields a correction actually changes, in schema key spelling.
+ *
+ * Exported for the platform API builder: the in-app submission and the YAML row
+ * must decide "changed vs unchanged" with the same rule.
+ */
+export function changedCorrectionFields(draft: CommunityDraft): string[] {
   const fields: string[] = [];
   if (!blank(draft.name)) fields.push('name');
   if (draft.endpoints.some((endpoint) => !blank(endpoint))) fields.push('endpoints');
@@ -137,7 +142,7 @@ export function validateCommunityDraft(draft: CommunityDraft): CommunityDraftErr
       errors.push({ field: 'stopLandmarks', code: 'required' });
     }
   } else {
-    const fields = correctionFields(draft);
+    const fields = changedCorrectionFields(draft);
     if (fields.length === 0) {
       errors.push({ field: 'fields', code: 'unchanged' });
     }
@@ -231,8 +236,13 @@ export function changedScopes(draft: CommunityDraft): CorrectionScope[] {
   return scopes;
 }
 
-/** Normalize a draft into the exact values the YAML uses. */
-function normalized(draft: CommunityDraft): CommunityDraft {
+/**
+ * Normalize a draft into the exact values the payload uses.
+ *
+ * Exported so the platform API body and the YAML row share one normalization
+ * (trimmed text, uppercased code, no blank list entries) instead of drifting.
+ */
+export function normaliseCommunityDraft(draft: CommunityDraft): CommunityDraft {
   return {
     ...draft,
     code: normaliseCode(draft.code),
@@ -330,7 +340,7 @@ export function draftToSubmissionYaml(
         .join(', ')}`,
     );
   }
-  const value = normalized(draft);
+  const value = normaliseCommunityDraft(draft);
   const id = options.id ?? suggestedSubmissionId(value, options.today);
   const submittedAt = (options.today ?? new Date()).toISOString().slice(0, 10);
   const lines: string[] = ['submissions:', `  - id: ${scalar(id)}`, `    kind: ${scalar(value.kind)}`];
@@ -360,7 +370,7 @@ export function draftToSubmissionYaml(
  */
 export function buildCommunityIssueUrl(draft: CommunityDraft, repoUrl: string): string {
   const { id, yaml } = draftToSubmissionYaml(draft);
-  const value = normalized(draft);
+  const value = normaliseCommunityDraft(draft);
   const action = value.kind === 'route-add' ? 'Route submission' : 'Route correction';
   const title = `${action}: ${value.mode} ${value.code}${
     value.name.length > 0 ? ` — ${value.name}` : ''

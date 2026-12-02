@@ -45,7 +45,18 @@ const NEXT: Record<Detent, Detent> = { peek: 'half', half: 'full', full: 'peek' 
  */
 function initialDetentFor(pathname: string): Detent {
   const path = normalizePath(pathname);
-  if (path === '/search' || path === '/saved' || path === '/sources') return 'full';
+  if (
+    path === '/search' ||
+    path === '/saved' ||
+    path === '/sources' ||
+    path === '/developers' ||
+    path === '/moderate' ||
+    path.startsWith('/s/') ||
+    path.startsWith('/tl/s/') ||
+    path.startsWith('/en/s/')
+  ) {
+    return 'full';
+  }
   // `/contribute` opens on the add-route sketch step, where the map must stay
   // visible on phones; later steps and corrections ask for `full` themselves.
   if (path === '/contribute') return 'half';

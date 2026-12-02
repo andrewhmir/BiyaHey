@@ -57,6 +57,9 @@ export function Header() {
           <NavLink to="/sources" className={navLinkClass}>
             {t('nav.data')}
           </NavLink>
+          <NavLink to="/developers" className={navLinkClass}>
+            {t('nav.developers')}
+          </NavLink>
         </nav>
 
         <div className="flex items-center gap-2 md:hidden">

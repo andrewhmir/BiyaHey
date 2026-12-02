@@ -28,6 +28,15 @@ const AboutData = lazy(() =>
 const Contribute = lazy(() =>
   import('./screens/Contribute').then((module) => ({ default: module.Contribute })),
 );
+const SubmissionStatus = lazy(() =>
+  import('./screens/SubmissionStatus').then((module) => ({ default: module.SubmissionStatus })),
+);
+const Developers = lazy(() =>
+  import('./screens/Developers').then((module) => ({ default: module.Developers })),
+);
+const Moderate = lazy(() =>
+  import('./screens/Moderate').then((module) => ({ default: module.Moderate })),
+);
 
 /**
  * Suspense fallback for a lazy screen. It renders *inside* the Panel (the
@@ -81,6 +90,14 @@ export function App() {
             <Route path="saved" element={screen(Saved, 'full')} />
             <Route path="sources" element={screen(AboutData, 'full')} />
             <Route path="contribute" element={screen(Contribute, 'full')} />
+            <Route path="developers" element={screen(Developers, 'full')} />
+            <Route path="moderate" element={screen(Moderate, 'full')} />
+            <Route path="s/:id" element={screen(SubmissionStatus, 'full')} />
+            {/* The Worker may build `/<lang>/s/<id>?token=…`; the SPA has no
+                other locale-prefixed routes, so the two supported prefixes are
+                spelled out rather than swallowing arbitrary paths. */}
+            <Route path="tl/s/:id" element={screen(SubmissionStatus, 'full')} />
+            <Route path="en/s/:id" element={screen(SubmissionStatus, 'full')} />
             <Route path="*" element={<Home />} />
           </Route>
         </Routes>
