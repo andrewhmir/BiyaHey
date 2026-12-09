@@ -1,29 +1,60 @@
 /**
- * `/contribute` — the community route submission form: add a route or correct
- * one, validated on the client before anything leaves the page.
+ * `/contribute` — the community route submission shell.
  *
- * A valid draft can open a prefilled GitHub issue, copy the YAML, or download
- * it; an inline preview shows the exact submission. Submitting focuses the
- * first invalid field. No API calls: the app never writes data itself.
- * Panel detent: `full`.
+ * Two flows share one page and one persistent map. Adding a route sketches a
+ * line (start, stops, end) directly on the map, then fills the details, then
+ * sends. Correcting a route starts by finding that route in the published
+ * catalog, then asks what is wrong before showing any field. A draft is
+ * validated on the client before anything leaves the page; a valid draft can
+ * open a prefilled GitHub issue, copy the YAML, or download it. Only stop names
+ * travel in the submission — coordinates, stop ids and pins stay in UI state.
+ *
+ * Panel detent: `peek` while the map reticle is open, `half` on the add flow's
+ * line step so the map stays visible on phones, `full` everywhere else.
  */
-import { Check, Copy, Download, ExternalLink, Github, TriangleAlert } from 'lucide-react';
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import type { PinnedPlaceDto, RouteIndexEntryDto } from '@biyahey/shared';
+import { ExternalLink, Route, TriangleAlert } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Footer } from '../components/Footer';
+import { AddRouteWizard } from '../components/contribute/AddRouteWizard';
+import { CorrectionForm } from '../components/contribute/CorrectionForm';
+import { Fieldset, WIZARD_FIELD_IDS } from '../components/contribute/fields';
 import { usePanelDetent } from '../components/Panel';
 import { useScrollTopOnMount } from '../components/trip/useScrollTop';
 import { useCopy } from '../i18n';
+import { reverseGeocode, sketchRoute } from '../lib/api';
 import {
   COMMUNITY_DOCS_PATH,
   buildCommunityIssueUrl,
+  clearFieldsForScopes,
   communityRepoUrl,
+  CORRECTION_SCOPES,
   draftToSubmissionYaml,
   validateCommunityDraft,
   type CommunityDraft,
-  type CommunityDraftError,
   type CommunityKind,
-  type CommunityMode,
+  type CorrectionScope,
 } from '../lib/community';
+import {
+  EMPTY_LINE,
+  MAX_COMMUNITY_STOPS,
+  clearSlot,
+  contributeSteps,
+  fieldStep,
+  firstInvalidStep,
+  isDuplicateStop,
+  lineToLandmarks,
+  lineToSketchPins,
+  placeAt,
+  slotStop,
+  stopFromName,
+  stopFromPin,
+  type ContributeStep,
+  type DraftStop,
+  type RouteLine,
+  type SlotRef,
+} from '../lib/communityStops';
+import { mapActions, useMapState } from '../map/store';
 
 const EMPTY_DRAFT: CommunityDraft = {
   kind: 'route-add',
@@ -43,187 +74,43 @@ const EMPTY_DRAFT: CommunityDraft = {
   licenceAccepted: false,
 };
 
-const ERROR_KEYS: Record<CommunityDraftError['code'], string> = {
-  required: 'contribute.error.required',
-  format: 'contribute.error.format',
-  range: 'contribute.error.range',
-  licence: 'contribute.error.licence',
-  unchanged: 'contribute.error.unchanged',
-};
-
-/** Validation field → the input a failed submit should focus. */
-const FIELD_IDS: Record<string, string> = {
-  code: 'contribute-code',
-  name: 'contribute-name',
-  endpoints: 'contribute-endpoints',
-  viaRoads: 'contribute-via-roads',
-  stopLandmarks: 'contribute-landmarks',
-  operator: 'contribute-operator',
-  headwayPeakMin: 'contribute-headway-peak',
-  headwayOffpeakMin: 'contribute-headway-offpeak',
-  typicalLengthKm: 'contribute-typical-length',
-  contributor: 'contribute-contributor',
-  evidenceUrl: 'contribute-evidence-url',
-  licenceAccepted: 'contribute-licence',
-  fields: 'contribute-name',
-};
-
-const INPUT_CLASS =
-  'mt-1 min-h-12 w-full rounded-md border border-line bg-white px-3 text-sm text-ink placeholder:text-ink-faint focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand';
-const BUTTON_CLASS =
-  'flex min-h-12 items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand';
-const PRIMARY_BUTTON_CLASS = `${BUTTON_CLASS} bg-brand text-white shadow-sm hover:bg-brand-strong`;
-const SECONDARY_BUTTON_CLASS = `${BUTTON_CLASS} border border-line bg-white text-brand hover:border-brand hover:bg-brand-tint`;
-const CARD_CLASS = 'rounded-lg border border-line bg-white px-4 py-3 shadow-sm';
-
-function parseNumber(text: string): number | null {
-  const trimmed = text.trim();
-  return trimmed.length === 0 ? null : Number(trimmed);
+/**
+ * The slot after `slot` finishes: after the start comes the end (the shortest
+ * path to a usable route), after the end the end stays open, and after a stop the
+ * next new stop is offered unless the end is still missing.
+ */
+function advance(line: RouteLine, slot: SlotRef): SlotRef {
+  if (slot.kind === 'start') return line.end === null ? { kind: 'end' } : slot;
+  if (slot.kind === 'end') return slot;
+  if (line.end === null) return { kind: 'end' };
+  return { kind: 'stop', index: line.stops.length };
 }
 
-function linesToList(text: string): string[] {
-  return text
-    .split(/[\n,]/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-}
-
-interface TextFieldProps {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  hint?: string;
-  error?: string;
-  type?: 'text' | 'url' | 'number';
-  placeholder?: string;
-  autoComplete?: string;
-  inputMode?: 'text' | 'numeric';
-}
-
-function TextField({
-  id,
-  label,
-  value,
-  onChange,
-  hint,
-  error,
-  type = 'text',
-  placeholder,
-  autoComplete,
-  inputMode,
-}: TextFieldProps) {
-  const describedBy =
-    [hint !== undefined ? `${id}-hint` : undefined, error !== undefined ? `${id}-error` : undefined]
-      .filter((entry): entry is string => entry !== undefined)
-      .join(' ') || undefined;
-  return (
-    <div>
-      <label htmlFor={id} className="text-sm font-medium text-ink">
-        {label}
-      </label>
-      {hint !== undefined ? (
-        <p id={`${id}-hint`} className="mt-0.5 text-xs leading-relaxed text-ink-faint">
-          {hint}
-        </p>
-      ) : null}
-      <input
-        id={id}
-        type={type}
-        value={value}
-        placeholder={placeholder}
-        autoComplete={autoComplete}
-        inputMode={inputMode}
-        aria-invalid={error !== undefined}
-        aria-describedby={describedBy}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        className={INPUT_CLASS}
-      />
-      {error !== undefined ? (
-        <p id={`${id}-error`} className="mt-1 text-xs font-medium text-danger">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-interface TextAreaFieldProps {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  hint?: string;
-  error?: string;
-  rows?: number;
-}
-
-function TextAreaField({
-  id,
-  label,
-  value,
-  onChange,
-  hint,
-  error,
-  rows = 3,
-}: TextAreaFieldProps) {
-  const describedBy =
-    [hint !== undefined ? `${id}-hint` : undefined, error !== undefined ? `${id}-error` : undefined]
-      .filter((entry): entry is string => entry !== undefined)
-      .join(' ') || undefined;
-  return (
-    <div>
-      <label htmlFor={id} className="text-sm font-medium text-ink">
-        {label}
-      </label>
-      {hint !== undefined ? (
-        <p id={`${id}-hint`} className="mt-0.5 text-xs leading-relaxed text-ink-faint">
-          {hint}
-        </p>
-      ) : null}
-      <textarea
-        id={id}
-        rows={rows}
-        value={value}
-        aria-invalid={error !== undefined}
-        aria-describedby={describedBy}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        className={`${INPUT_CLASS} py-2`}
-      />
-      {error !== undefined ? (
-        <p id={`${id}-error`} className="mt-1 text-xs font-medium text-danger">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function Fieldset({
-  legend,
-  children,
-}: {
-  legend: string;
-  children: ReactNode;
-}) {
-  return (
-    <fieldset className={`${CARD_CLASS} flex flex-col gap-3`}>
-      <legend className="px-1 text-sm font-semibold text-ink">{legend}</legend>
-      {children}
-    </fieldset>
-  );
-}
-
-/** Community route submission: fill a draft, then open a GitHub issue or export YAML. */
+/**
+ * Community route submission: the add-route line/detail flow or the correction
+ * finder/fixer flow, then a GitHub issue or an exported YAML file.
+ */
 export function Contribute() {
-  usePanelDetent('full');
   const { t } = useCopy();
-  const scrollRef = useScrollTopOnMount('contribute');
   const [draft, setDraft] = useState<CommunityDraft>(EMPTY_DRAFT);
+  const [line, setLine] = useState<RouteLine>(EMPTY_LINE);
+  const [active, setActive] = useState<SlotRef>({ kind: 'start' });
+  const [picked, setPicked] = useState<RouteIndexEntryDto | null>(null);
+  const [scope, setScope] = useState<readonly CorrectionScope[]>([]);
+  const [step, setStep] = useState<ContributeStep>('sketch');
   const [attempted, setAttempted] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [pendingFocus, setPendingFocus] = useState<string | null>(null);
+
+  const mapState = useMapState();
+  const picking = mapState.pick.active;
+  const addFlow = draft.kind === 'route-add';
+  const consumedPick = useRef(0);
+
+  usePanelDetent(picking ? 'peek' : addFlow && step === 'sketch' ? 'half' : 'full');
+  const scrollRef = useScrollTopOnMount(`contribute-${draft.kind}-${step}`);
 
   const repoUrl = communityRepoUrl();
   const docsUrl = `${repoUrl.replace(/\/+$/, '')}/blob/main/${COMMUNITY_DOCS_PATH}`;
@@ -237,11 +124,113 @@ export function Contribute() {
     }
   }, [draft]);
 
-  const errorText = (field: string): string | undefined => {
-    if (!attempted) return undefined;
-    const found = errors.find((entry) => entry.field === field);
-    return found === undefined ? undefined : t(ERROR_KEYS[found.code]);
-  };
+  // Leaving the screen clears the map; the correction flow never draws a sketch.
+  useEffect(() => () => mapActions.reset(), []);
+  useEffect(() => {
+    if (!addFlow) {
+      mapActions.reset();
+      return;
+    }
+    mapActions.showSketch(lineToSketchPins(line));
+  }, [addFlow, line]);
+
+  // The dashed connector becomes a street-following path once the BFF routes the
+  // placed points. Debounced and aborted on every edit, so a stale response can
+  // never paint over a newer line; a failure leaves the straight connector.
+  useEffect(() => {
+    if (!addFlow) return;
+    const pins = lineToSketchPins(line);
+    if (pins.length < 2) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      sketchRoute({ points: pins.map(({ lat, lon }) => ({ lat, lon })) }, controller.signal)
+        .then(({ path }) => {
+          if (!controller.signal.aborted) mapActions.setSketchPath(path);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) mapActions.setSketchPath(null);
+        });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [addFlow, line]);
+
+  // Reticle mode: name whatever the crosshair points at, once the map settles.
+  const pickCenter = mapState.pick.center;
+  useEffect(() => {
+    if (!picking || pickCenter === null) return;
+    const center = pickCenter;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      reverseGeocode(center, controller.signal).then(
+        (place) => {
+          if (!controller.signal.aborted) {
+            mapActions.setPickLabel({ name: place.name, locality: place.locality });
+          }
+        },
+        () => {
+          if (!controller.signal.aborted) mapActions.setPickLabel(null);
+        },
+      );
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [picking, pickCenter]);
+
+  // A confirmed pick becomes the stop in the open slot, then the store's one-shot
+  // result is consumed so a re-render cannot place it twice.
+  const pickResult = mapState.pick.result;
+  useEffect(() => {
+    if (pickResult === null || pickResult.seq === consumedPick.current) return;
+    consumedPick.current = pickResult.seq;
+    const place: PinnedPlaceDto = {
+      lat: pickResult.lat,
+      lon: pickResult.lon,
+      name: pickResult.name,
+      locality: pickResult.locality,
+    };
+    placeStop(stopFromPin(place));
+    mapActions.clearPickResult();
+    // One-shot on purpose: depending on placeStop would re-run per keystroke.
+  }, [pickResult]);
+
+  // A failed submit that jumps steps focuses the field after the new step renders.
+  useEffect(() => {
+    if (pendingFocus === null) return;
+    document.getElementById(pendingFocus)?.focus();
+    setPendingFocus(null);
+  }, [pendingFocus]);
+
+  /** Keep the draft's names, endpoints and map pins in step with the line. */
+  function applyLine(next: RouteLine): void {
+    setLine(next);
+    setDraft((current) => ({
+      ...current,
+      stopLandmarks: lineToLandmarks(next),
+      endpoints: [next.start?.name ?? '', next.end?.name ?? ''],
+    }));
+    setStatus(null);
+    setError(null);
+    setCopied(false);
+  }
+
+  function placeStop(stop: DraftStop): void {
+    if (isDuplicateStop(line, stop)) {
+      setStatus(t('contribute.stopDuplicate'));
+      return;
+    }
+    if (active.kind === 'stop' && line.stops.length >= MAX_COMMUNITY_STOPS) {
+      setStatus(t('contribute.stopLimit', { count: MAX_COMMUNITY_STOPS }));
+      return;
+    }
+    const next = placeAt(line, active, stop);
+    applyLine(next);
+    setActive(advance(next, active));
+  }
 
   function update<K extends keyof CommunityDraft>(key: K, value: CommunityDraft[K]): void {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -250,15 +239,85 @@ export function Contribute() {
     setCopied(false);
   }
 
+  function changeKind(kind: CommunityKind): void {
+    if (kind === draft.kind) return;
+    setStatus(null);
+    setError(null);
+    setCopied(false);
+    setAttempted(false);
+    setPicked(null);
+    setScope([]);
+    setStep(contributeSteps(kind)[0] ?? 'sketch');
+    if (kind === 'route-add') {
+      // Carry the correction's landmark names back onto the line, so nothing
+      // typed in the other flow is lost.
+      const names = draft.stopLandmarks;
+      const seeded: RouteLine = {
+        start: names.length > 0 ? (stopFromName(names[0] ?? '') ?? null) : null,
+        stops: names.slice(1, -1).flatMap((name) => {
+          const stop = stopFromName(name);
+          return stop === null ? [] : [stop];
+        }),
+        end: names.length > 1 ? (stopFromName(names[names.length - 1] ?? '') ?? null) : null,
+      };
+      setDraft((current) => ({
+        ...current,
+        kind,
+        stopLandmarks: lineToLandmarks(seeded),
+        endpoints: [seeded.start?.name ?? '', seeded.end?.name ?? ''],
+      }));
+      setLine(seeded);
+      setActive(seeded.start === null ? { kind: 'start' } : { kind: 'end' });
+      return;
+    }
+    // The correction patch starts empty: every field is "unchanged" until the
+    // rider types, and the picked route's values are only placeholders.
+    setDraft((current) => ({ ...clearFieldsForScopes(current, CORRECTION_SCOPES), kind }));
+  }
+
+  function pickRoute(entry: RouteIndexEntryDto): void {
+    setPicked(entry);
+    setScope([]);
+    setAttempted(false);
+    setDraft((current) => ({
+      ...clearFieldsForScopes(current, CORRECTION_SCOPES),
+      mode: entry.mode,
+      code: entry.code,
+    }));
+  }
+
+  function changeScope(next: readonly CorrectionScope[]): void {
+    const removed = scope.filter((entry) => !next.includes(entry));
+    setScope(next);
+    if (removed.length > 0) setDraft((current) => clearFieldsForScopes(current, removed));
+  }
+
+  function focusFirstInvalid(current: ReturnType<typeof validateCommunityDraft>): void {
+    if (addFlow) {
+      const target = firstInvalidStep(draft.kind, draft);
+      if (target === null) return;
+      setStep(target);
+      const first = current.find((entry) => fieldStep(draft.kind, entry.field) === target);
+      const id = first === undefined ? undefined : WIZARD_FIELD_IDS[first.field];
+      if (target === 'sketch') setActive({ kind: 'start' });
+      setPendingFocus(id ?? null);
+      return;
+    }
+    const first = current[0];
+    const id = first === undefined ? undefined : WIZARD_FIELD_IDS[first.field];
+    if (id !== undefined) {
+      setStep('fix');
+      setPendingFocus(id);
+    }
+  }
+
   function handle(action: 'issue' | 'copy' | 'download'): void {
     const current = validateCommunityDraft(draft);
     if (current.length > 0) {
       setAttempted(true);
       setStatus(null);
       setError(null);
-      const first = current[0];
-      const target = first === undefined ? undefined : FIELD_IDS[first.field];
-      if (target !== undefined) document.getElementById(target)?.focus();
+      focusFirstInvalid(current);
       return;
     }
     try {
@@ -296,15 +355,6 @@ export function Contribute() {
     }
   }
 
-  function onSubmit(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    handle('issue');
-  }
-
-  const correction = draft.kind === 'route-correction';
-  const kindChange = (kind: CommunityKind): void => update('kind', kind);
-  const modeChange = (mode: CommunityMode): void => update('mode', mode);
-
   return (
     <div ref={scrollRef} className="flex flex-col pb-6">
       <div className="px-5 pb-1 pt-4">
@@ -338,306 +388,113 @@ export function Contribute() {
         </div>
       ) : null}
 
-      <form
-        onSubmit={onSubmit}
-        aria-describedby="contribute-intro"
-        className="mt-3 flex flex-col gap-4 px-5"
-        noValidate
-      >
+      <div className="mt-3 flex flex-col gap-4 px-5">
         <Fieldset legend={t('contribute.kindLegend')}>
           <div className="flex flex-col gap-2 sm:flex-row">
             {(['route-add', 'route-correction'] as const).map((kind) => (
               <label
                 key={kind}
-                className="flex min-h-12 flex-1 items-center gap-2 rounded-md border border-line px-3 text-sm text-ink"
+                className="flex min-h-12 flex-1 flex-col gap-0.5 rounded-md border border-line px-3 py-2 has-[:checked]:border-brand has-[:checked]:bg-white"
               >
-                <input
-                  type="radio"
-                  name="contribute-kind"
-                  checked={draft.kind === kind}
-                  onChange={() => kindChange(kind)}
-                  className="size-4 accent-brand"
-                />
-                {t(kind === 'route-add' ? 'contribute.kindAdd' : 'contribute.kindCorrection')}
+                <span className="flex items-center gap-2 text-sm font-semibold text-ink">
+                  <input
+                    type="radio"
+                    name="contribute-kind"
+                    checked={draft.kind === kind}
+                    onChange={() => changeKind(kind)}
+                    className="size-4 accent-brand"
+                  />
+                  {t(kind === 'route-add' ? 'contribute.kindAdd' : 'contribute.kindCorrection')}
+                </span>
+                <span className="pl-6 text-xs leading-relaxed text-ink-faint">
+                  {t(kind === 'route-add' ? 'contribute.kindAddBody' : 'contribute.kindCorrectionBody')}
+                </span>
               </label>
             ))}
           </div>
-          <p className="text-xs leading-relaxed text-ink-faint">{t('contribute.kindHint')}</p>
         </Fieldset>
 
-        <Fieldset legend={t('contribute.vehicleLegend')}>
-          <div>
-            <label htmlFor="contribute-mode" className="text-sm font-medium text-ink">
-              {t('contribute.mode')}
-            </label>
-            <select
-              id="contribute-mode"
-              value={draft.mode}
-              onChange={(event) => modeChange(event.currentTarget.value as CommunityMode)}
-              className={INPUT_CLASS}
-            >
-              <option value="jeepney">{t('contribute.modeJeepney')}</option>
-              <option value="uv-express">{t('contribute.modeUvExpress')}</option>
-            </select>
-          </div>
-          <TextField
-            id="contribute-code"
-            label={t('contribute.code')}
-            value={draft.code}
-            onChange={(value) => update('code', value)}
-            hint={correction ? t('contribute.codeCorrectionHint') : t('contribute.codeHint')}
-            error={errorText('code')}
-            autoComplete="off"
+        {addFlow ? (
+          <AddRouteWizard
+            step={step}
+            draft={draft}
+            line={line}
+            active={active}
+            errors={errors}
+            attempted={attempted}
+            status={status}
+            error={error}
+            copied={copied}
+            preview={preview}
+            picking={picking}
+            onStep={setStep}
+            onUpdate={update}
+            onLine={applyLine}
+            onActive={setActive}
+            onAddStop={() => setActive({ kind: 'stop', index: line.stops.length })}
+            onPickStop={placeStop}
+            onRename={(name) => {
+              const stop = slotStop(line, active);
+              const trimmed = name.trim();
+              if (stop === null || trimmed.length === 0) return;
+              applyLine(placeAt(line, active, { ...stop, name: trimmed, label: trimmed }));
+            }}
+            onClearStop={() => applyLine(clearSlot(line, active))}
+            onDropPin={() => mapActions.beginPick(lastKnownCenter(line) ?? MANILA_CENTER)}
+            onAction={handle}
           />
-          <TextField
-            id="contribute-name"
-            label={t('contribute.name')}
-            value={draft.name}
-            onChange={(value) => update('name', value)}
-            hint={correction ? t('contribute.nameCorrectionHint') : t('contribute.nameHint')}
-            error={errorText('name')}
-          />
-          <div>
-            <p className="text-sm font-medium text-ink">{t('contribute.endpointsLegend')}</p>
-            <div className="mt-1 grid gap-2 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="contribute-endpoints"
-                  className="text-xs font-medium text-ink-soft"
-                >
-                  {t('contribute.endpointFrom')}
-                </label>
-                <input
-                  id="contribute-endpoints"
-                  type="text"
-                  value={draft.endpoints[0]}
-                  onChange={(event) =>
-                    update('endpoints', [event.currentTarget.value, draft.endpoints[1]])
-                  }
-                  aria-invalid={errorText('endpoints') !== undefined}
-                  className={INPUT_CLASS}
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="contribute-endpoint-to"
-                  className="text-xs font-medium text-ink-soft"
-                >
-                  {t('contribute.endpointTo')}
-                </label>
-                <input
-                  id="contribute-endpoint-to"
-                  type="text"
-                  value={draft.endpoints[1]}
-                  onChange={(event) =>
-                    update('endpoints', [draft.endpoints[0], event.currentTarget.value])
-                  }
-                  aria-invalid={errorText('endpoints') !== undefined}
-                  className={INPUT_CLASS}
-                />
-              </div>
-            </div>
-            {errorText('endpoints') !== undefined ? (
-              <p className="mt-1 text-xs font-medium text-danger">{errorText('endpoints')}</p>
-            ) : null}
-          </div>
-          <TextAreaField
-            id="contribute-via-roads"
-            label={t('contribute.viaRoads')}
-            value={draft.viaRoads.join('\n')}
-            onChange={(value) => update('viaRoads', linesToList(value))}
-            hint={t('contribute.viaRoadsHint')}
-            error={errorText('viaRoads')}
-            rows={2}
-          />
-          <TextAreaField
-            id="contribute-landmarks"
-            label={t('contribute.landmarks')}
-            value={draft.stopLandmarks.join('\n')}
-            onChange={(value) => update('stopLandmarks', linesToList(value))}
-            hint={t('contribute.landmarksHint')}
-            error={errorText('stopLandmarks')}
-            rows={4}
-          />
-          <TextField
-            id="contribute-operator"
-            label={t('contribute.operator')}
-            value={draft.operator ?? ''}
-            onChange={(value) => update('operator', value.trim() === '' ? null : value)}
-            hint={t('contribute.operatorHint')}
-            error={errorText('operator')}
-          />
-          <div className="grid gap-2 sm:grid-cols-3">
-            <TextField
-              id="contribute-headway-peak"
-              label={t('contribute.headwayPeak')}
-              value={draft.headwayPeakMin === null ? '' : String(draft.headwayPeakMin)}
-              onChange={(value) => update('headwayPeakMin', parseNumber(value))}
-              hint={t('contribute.numberHint')}
-              error={errorText('headwayPeakMin')}
-              type="number"
-              inputMode="numeric"
-            />
-            <TextField
-              id="contribute-headway-offpeak"
-              label={t('contribute.headwayOffpeak')}
-              value={draft.headwayOffpeakMin === null ? '' : String(draft.headwayOffpeakMin)}
-              onChange={(value) => update('headwayOffpeakMin', parseNumber(value))}
-              hint={t('contribute.numberHint')}
-              error={errorText('headwayOffpeakMin')}
-              type="number"
-              inputMode="numeric"
-            />
-            <TextField
-              id="contribute-typical-length"
-              label={t('contribute.typicalLength')}
-              value={draft.typicalLengthKm === null ? '' : String(draft.typicalLengthKm)}
-              onChange={(value) => update('typicalLengthKm', parseNumber(value))}
-              hint={t('contribute.numberHint')}
-              error={errorText('typicalLengthKm')}
-              type="number"
-            />
-          </div>
-        </Fieldset>
-
-        <Fieldset legend={t('contribute.evidenceLegend')}>
-          <TextField
-            id="contribute-contributor"
-            label={t('contribute.contributor')}
-            value={draft.contributor}
-            onChange={(value) => update('contributor', value)}
-            hint={t('contribute.contributorHint')}
-            error={errorText('contributor')}
-            autoComplete="nickname"
-          />
-          <TextField
-            id="contribute-evidence-url"
-            label={t('contribute.evidenceUrl')}
-            value={draft.evidenceUrl}
-            onChange={(value) => update('evidenceUrl', value)}
-            hint={t('contribute.evidenceUrlHint')}
-            error={errorText('evidenceUrl')}
-            type="url"
-            placeholder="https://"
-            autoComplete="url"
-          />
-          <TextAreaField
-            id="contribute-notes"
-            label={t('contribute.notes')}
-            value={draft.notes}
-            onChange={(value) => update('notes', value)}
-            hint={t('contribute.notesHint')}
-            rows={2}
-          />
-        </Fieldset>
-
-        <div className="rounded-lg border border-line bg-canvas px-4 py-3">
-          <label htmlFor="contribute-licence" className="flex min-h-12 items-start gap-3">
-            <input
-              id="contribute-licence"
-              type="checkbox"
-              checked={draft.licenceAccepted}
-              onChange={(event) => update('licenceAccepted', event.currentTarget.checked)}
-              aria-invalid={errorText('licenceAccepted') !== undefined}
-              className="mt-1 size-5 shrink-0 accent-brand"
-            />
-            <span>
-              <span className="block text-sm font-medium text-ink">{t('contribute.licence')}</span>
-              <span className="mt-0.5 block text-xs leading-relaxed text-ink-faint">
-                {t('contribute.licenceHint')}
-              </span>
-            </span>
-          </label>
-          {errorText('licenceAccepted') !== undefined ? (
-            <p className="mt-1 text-xs font-medium text-danger">{errorText('licenceAccepted')}</p>
-          ) : null}
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <button type="submit" className={PRIMARY_BUTTON_CLASS}>
-            <Github aria-hidden="true" className="size-4" />
-            {t('contribute.submitIssue')}
-          </button>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <button
-              type="button"
-              onClick={() => handle('copy')}
-              className={`${SECONDARY_BUTTON_CLASS} flex-1`}
-            >
-              {copied ? (
-                <Check aria-hidden="true" className="size-4" />
-              ) : (
-                <Copy aria-hidden="true" className="size-4" />
-              )}
-              {copied ? t('contribute.copied') : t('contribute.copyYaml')}
-            </button>
-            <button
-              type="button"
-              onClick={() => handle('download')}
-              className={`${SECONDARY_BUTTON_CLASS} flex-1`}
-            >
-              <Download aria-hidden="true" className="size-4" />
-              {t('contribute.downloadYaml')}
-            </button>
-          </div>
-        </div>
-
-        {status !== null ? (
-          <p
-            role="status"
-            aria-live="polite"
-            className="flex items-center gap-1.5 text-sm font-medium text-ink"
-          >
-            <Check aria-hidden="true" className="size-4 shrink-0 text-brand" />
-            {status}
-          </p>
-        ) : null}
-        {error !== null ? (
-          <p role="alert" className="text-sm font-medium text-danger">
-            {error}
-          </p>
-        ) : null}
-      </form>
-
-      <section aria-labelledby="contribute-preview-heading" className="mt-5 px-5">
-        <h2
-          id="contribute-preview-heading"
-          className="text-xs font-semibold uppercase tracking-wide text-ink-faint"
-        >
-          {t('contribute.preview')}
-        </h2>
-        <p className="mt-1 text-xs leading-relaxed text-ink-soft">{t('contribute.previewHint')}</p>
-        {preview.length > 0 ? (
-          <pre
-            // A scrollable region must be reachable by keyboard (axe
-            // scrollable-region-focusable); the preview is text only, so it
-            // takes focus itself.
-            tabIndex={0}
-            role="region"
-            aria-label={t('contribute.preview')}
-            className="mt-2 max-h-72 overflow-auto rounded-lg border border-line bg-white p-3 text-xs leading-relaxed text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-          >
-            {preview}
-          </pre>
         ) : (
-          <p className="mt-2 text-xs text-ink-faint">{t('contribute.previewUnavailable')}</p>
+          <CorrectionForm
+            step={step}
+            draft={draft}
+            picked={picked}
+            scope={scope}
+            errors={errors}
+            attempted={attempted}
+            status={status}
+            error={error}
+            copied={copied}
+            preview={preview}
+            onStep={setStep}
+            onUpdate={update}
+            onScope={changeScope}
+            onPick={pickRoute}
+            onClearPick={() => setPicked(null)}
+            onAddInstead={() => changeKind('route-add')}
+            onAction={handle}
+          />
         )}
-      </section>
+      </div>
 
-      <section aria-labelledby="contribute-how-heading" className="mt-5 px-5">
-        <div className="rounded-lg border border-line bg-canvas px-4 py-3">
-          <h2
-            id="contribute-how-heading"
-            className="text-xs font-semibold uppercase tracking-wide text-ink-faint"
-          >
-            {t('contribute.docsHeading')}
-          </h2>
-          <p className="mt-1 text-xs leading-relaxed text-ink-soft">{t('contribute.docsBody')}</p>
-          <p className="mt-2 text-xs leading-relaxed text-ink-faint">{t('contribute.privacyNote')}</p>
-        </div>
-      </section>
+      {!addFlow ? (
+        <section aria-labelledby="contribute-how-heading" className="mt-5 px-5">
+          <div className="rounded-lg border border-line bg-canvas px-4 py-3">
+            <h2
+              id="contribute-how-heading"
+              className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ink-faint"
+            >
+              <Route aria-hidden="true" className="size-3" />
+              {t('contribute.docsHeading')}
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-ink-soft">{t('contribute.docsBody')}</p>
+            <p className="mt-2 text-xs leading-relaxed text-ink-faint">
+              {t('contribute.privacyNote')}
+            </p>
+          </div>
+        </section>
+      ) : null}
 
       <Footer />
     </div>
   );
 }
+
+/** Where the reticle opens: the last placed point, so a rider starts near the route. */
+function lastKnownCenter(line: RouteLine): { lat: number; lon: number } | null {
+  const placed = lineToSketchPins(line);
+  const last = placed[placed.length - 1];
+  return last === undefined ? null : { lat: last.lat, lon: last.lon };
+}
+
+/** Metro Manila, the default map centre, as a reticle starting point. */
+const MANILA_CENTER = { lat: 14.5995, lon: 120.9842 };

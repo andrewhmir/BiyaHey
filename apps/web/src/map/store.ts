@@ -3,16 +3,20 @@
  * map and the screens, read through `useSyncExternalStore`.
  *
  * Screens call {@link mapActions} to describe what the map should show (home,
- * route options, one trip) and to report panel insets and loading;
- * `MapCanvas` renders it and writes interactions back. Camera re-fits are
- * nonce-based, so a state update cannot re-fit the map twice.
+ * route options, one trip, a contribution sketch) and to report panel insets
+ * and loading; `MapCanvas` renders it and writes interactions back. Camera
+ * re-fits are nonce-based, so a state update cannot re-fit the map twice.
  */
 import type { DataSource, ItineraryDto } from '@biyahey/shared';
 import { useSyncExternalStore } from 'react';
 import type { TripDraft } from '../lib/trip';
+import type { SketchPoint } from './sketch';
 
-/** What the map is showing: nothing yet, a set of route options, or one trip. */
-export type MapMode = 'home' | 'options' | 'detail';
+/**
+ * What the map is showing: nothing yet, a set of route options, one trip, or
+ * the ordered stops of a /contribute route sketch.
+ */
+export type MapMode = 'home' | 'options' | 'detail' | 'sketch';
 
 /** One map pin: where to place it, its label, and which role it plays. */
 export interface MapEndpoint {
@@ -20,10 +24,45 @@ export interface MapEndpoint {
   lon: number;
   label: string;
   kind: 'origin' | 'destination' | 'stop';
+  /**
+   * 1-based position of the stop in the /contribute sketch list. The map prints
+   * this number on the pin, so an unplaced stop in between leaves a gap instead
+   * of renumbering the pins against the list.
+   */
+  number?: number;
 }
 
-/** The framing a fit request asks for: every alternative, the selected one, or its active leg. */
-export type FitKind = 'all' | 'selected' | 'active-leg';
+/**
+ * One point in the middle of being placed with the map's reticle.
+ *
+ * The crosshair stays fixed while the map pans under it, which is the accurate
+ * way to pick a spot on a phone: the target is never under the thumb. The
+ * screen owns the reverse-geocode call and writes the label back; the store only
+ * carries the current centre, the suggested label and the one-shot result the
+ * screen consumes after a confirm.
+ */
+export interface PickState {
+  /** True while the map is in reticle mode and the panel is out of the way. */
+  active: boolean;
+  /** Where the reticle points; null until the map has reported a centre. */
+  center: { lat: number; lon: number } | null;
+  /** The reverse-geocoded suggestion for `center`; null while unknown. */
+  label: { name: string | null; locality: string | null } | null;
+  /**
+   * A confirmed pick, consumed by the screen and then cleared. `seq` is bumped on
+   * every confirm so a second confirm of the same coordinates still registers.
+   */
+  result: {
+    lat: number;
+    lon: number;
+    name: string | null;
+    locality: string | null;
+    seq: number;
+  } | null;
+}
+
+/** The framing a fit request asks for: every alternative, the selected one, its active leg, or the sketch. */
+export type FitKind = 'all' | 'selected' | 'active-leg' | 'sketch';
 
 /** Everything the map and the panel coordinate through one snapshot. */
 export interface MapState {
@@ -33,15 +72,27 @@ export interface MapState {
   /** Emphasised leg in detail mode (live walkthrough / timeline focus). */
   activeLegIndex: number | null;
   endpoints: MapEndpoint[];
+  /** Ordered pins of the /contribute sketch; null outside sketch mode. */
+  sketch: MapEndpoint[] | null;
+  /**
+   * Street-following path for the sketch when the BFF routed the placed stops.
+   * `null` draws the straight pin-to-pin connector: the pre-routing fallback,
+   * and what a failed or still-in-flight sketch request shows.
+   */
+  sketchPath: SketchPoint[] | null;
   sources: DataSource[];
   userLocation: { lat: number; lon: number } | null;
   /** Bumped whenever the camera must re-fit; the map handles each nonce once. */
   fit: { kind: FitKind; nonce: number };
   /** Space the screen chrome occupies over the map, in CSS pixels. */
   inset: { bottom: number; left: number };
+  /** Reticle picking, used by the /contribute flow to drop a point by hand. */
+  pick: PickState;
   /** True while a plan request the map is drawing is in flight. */
   loading: boolean;
 }
+
+const EMPTY_PICK: PickState = { active: false, center: null, label: null, result: null };
 
 const INITIAL: MapState = {
   mode: 'home',
@@ -49,10 +100,13 @@ const INITIAL: MapState = {
   selectedId: null,
   activeLegIndex: null,
   endpoints: [],
+  sketch: null,
+  sketchPath: null,
   sources: [],
   userLocation: null,
   fit: { kind: 'all', nonce: 0 },
   inset: { bottom: 0, left: 0 },
+  pick: EMPTY_PICK,
   loading: false,
 };
 
@@ -104,7 +158,7 @@ export function endpointsFromDraft(draft: TripDraft): MapEndpoint[] {
  * notify subscribers.
  */
 export const mapActions = {
-  /** Home: no route drawn, no pins. */
+  /** Home: no route drawn, no pins; clears any sketch. */
   reset(): void {
     set({ ...INITIAL, inset: state.inset, fit: state.fit });
   },
@@ -122,6 +176,8 @@ export const mapActions = {
       selectedId: options.itineraries[0]?.id ?? null,
       activeLegIndex: null,
       endpoints: options.endpoints,
+      sketch: null,
+      sketchPath: null,
       sources: options.sources,
     });
   },
@@ -148,8 +204,41 @@ export const mapActions = {
       selectedId: options.itinerary.id,
       activeLegIndex,
       endpoints: options.endpoints,
+      sketch: null,
+      sketchPath: null,
       sources: options.sources,
     });
+  },
+
+  /**
+   * Draw an ordered route sketch: pins 1..n and a dashed line, refit to it.
+   *
+   * `path` is the street-following shape the BFF routed; omitted or null while
+   * the request is in flight and after it fails, which keeps the pin-to-pin
+   * straight line as the honest fallback.
+   */
+  showSketch(endpoints: MapEndpoint[], path: SketchPoint[] | null = null): void {
+    set({
+      ...refit('sketch'),
+      mode: 'sketch',
+      itineraries: [],
+      selectedId: null,
+      activeLegIndex: null,
+      endpoints,
+      sketch: endpoints,
+      sketchPath: path,
+    });
+  },
+
+  /**
+   * Replace the sketch line with the routed street path, without touching the
+   * camera: the path always lies inside the pins the map already framed.
+   * Ignored outside sketch mode, so a late response cannot paint over another
+   * screen.
+   */
+  setSketchPath(path: SketchPoint[] | null): void {
+    if (state.mode !== 'sketch') return;
+    set({ sketchPath: path });
   },
 
   /** Emphasise one leg in detail mode (`null` clears it); ignored in other modes. */
@@ -178,6 +267,58 @@ export const mapActions = {
     const next = { ...state.inset, ...inset };
     if (next.bottom === state.inset.bottom && next.left === state.inset.left) return;
     set({ inset: next });
+  },
+
+  /** Enter reticle mode at `center` (the screen passes the last known map centre). */
+  beginPick(center: { lat: number; lon: number }): void {
+    set({ pick: { active: true, center, label: null, result: state.pick.result } });
+  },
+
+  /** The map moved; keep the reticle position in step. Ignored outside reticle mode. */
+  setPickCenter(center: { lat: number; lon: number }): void {
+    if (!state.pick.active) return;
+    const previous = state.pick.center;
+    if (previous !== null && previous.lat === center.lat && previous.lon === center.lon) return;
+    set({ pick: { ...state.pick, center, label: null } });
+  },
+
+  /** The screen's reverse-geocode answer for the current centre. */
+  setPickLabel(label: { name: string | null; locality: string | null } | null): void {
+    if (!state.pick.active) return;
+    set({ pick: { ...state.pick, label } });
+  },
+
+  /** Leave reticle mode without placing anything. */
+  cancelPick(): void {
+    if (!state.pick.active) return;
+    set({ pick: { ...state.pick, active: false, center: null, label: null } });
+  },
+
+  /** Confirm the current reticle position; the screen consumes `result` once. */
+  confirmPick(): void {
+    const pick = state.pick;
+    if (!pick.active || pick.center === null) return;
+    const previousSeq = pick.result?.seq ?? 0;
+    set({
+      pick: {
+        active: false,
+        center: null,
+        label: null,
+        result: {
+          lat: pick.center.lat,
+          lon: pick.center.lon,
+          name: pick.label?.name ?? null,
+          locality: pick.label?.locality ?? null,
+          seq: previousSeq + 1,
+        },
+      },
+    });
+  },
+
+  /** The screen used the result; drop it so it cannot be consumed twice. */
+  clearPickResult(): void {
+    if (state.pick.result === null) return;
+    set({ pick: { ...state.pick, result: null } });
   },
 } as const;
 

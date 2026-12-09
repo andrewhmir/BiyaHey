@@ -10,8 +10,12 @@
 import type {
   DataSource,
   FareStatusDto,
+  PinnedPlaceDto,
   PlanRequest,
   PlanResponse,
+  RouteIndexResponse,
+  RouteSketchRequest,
+  RouteSketchResponse,
   SearchResponse,
 } from '@biyahey/shared';
 
@@ -247,6 +251,53 @@ export function searchPlaces(
 /** `POST /plan` — the itinerary options for one trip. */
 export function planTrip(request_: PlanRequest, signal?: AbortSignal): Promise<PlanResponse> {
   return request<PlanResponse>('/plan', { method: 'POST', body: JSON.stringify(request_) }, signal);
+}
+
+/**
+ * `POST /route-sketch` — the street path behind a /contribute route draft.
+ *
+ * Display-only: the response feeds the map line, never the submission payload.
+ * The wizard debounces calls and aborts the previous one, so a fast stop list
+ * edit cannot paint a stale path.
+ */
+export function sketchRoute(
+  request_: RouteSketchRequest,
+  signal?: AbortSignal,
+): Promise<RouteSketchResponse> {
+  return request<RouteSketchResponse>(
+    '/route-sketch',
+    { method: 'POST', body: JSON.stringify(request_) },
+    signal,
+  );
+}
+
+/**
+ * `GET /routes` — the contribution route catalog the correction picker searches.
+ *
+ * One response for the whole visit (the build's route list changes only when the
+ * data is rebuilt), so the picker filters in memory instead of typing into a
+ * network call. The BFF answers an empty list, not an error, when the build has
+ * no catalog yet; the picker explains that state.
+ */
+export function fetchRouteIndex(signal?: AbortSignal): Promise<RouteIndexResponse> {
+  return request<RouteIndexResponse>('/routes', {}, signal);
+}
+
+/**
+ * `GET /reverse-geocode` — the human label for a point the rider pinned.
+ *
+ * Six decimals is ~0.1 m: precise enough that two camera positions differ, and
+ * coarse enough that a jittery reticle hits the same cache entry.
+ */
+export function reverseGeocode(
+  point: { lat: number; lon: number },
+  signal?: AbortSignal,
+): Promise<PinnedPlaceDto> {
+  const params = new URLSearchParams({
+    lat: point.lat.toFixed(6),
+    lon: point.lon.toFixed(6),
+  });
+  return request<PinnedPlaceDto>(`/reverse-geocode?${params.toString()}`, {}, signal);
 }
 
 const SOURCES_KEY = 'sources';

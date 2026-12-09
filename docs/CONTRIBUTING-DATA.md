@@ -17,8 +17,8 @@ repeating it.
 
 | Contribution | Best route | Where it lands |
 |---|---|---|
-| A jeepney or UV Express route the feed is missing | the in-app `/contribute` form, a GitHub issue, or a pull request | `data/community/route-submissions.yaml` (workflow in [COMMUNITY-ROUTES.md](COMMUNITY-ROUTES.md)) |
-| A correction to an existing route (name, terminals, roads) | same | `data/community/route-submissions.yaml` as a `route-correction` |
+| A jeepney or UV Express route the feed is missing | the in-app `/contribute` form (anonymous submission, moderated queue), a GitHub issue, or a pull request | `data/community/route-submissions.yaml` after approval (workflow in [COMMUNITY-ROUTES.md](COMMUNITY-ROUTES.md)) |
+| A correction to an existing route (name, terminals, roads) | same | `data/community/route-submissions.yaml` as a `route-correction` after approval |
 | A fare correction | GitHub issue first; a pull request once accepted | `data/fares/fares-2026-09-28.yaml` **and** `packages/shared/src/fares.ts` together |
 | A landmark or an alias for a terminal | GitHub issue, or a pull request with the evidence | `data/routes/landmark-aliases.yaml` |
 | A new dataset or source | GitHub issue; a pull request only after the licence is agreed | `data/provenance/sources.yaml` |
@@ -84,9 +84,11 @@ The data is public and stays public, so keep personal data out of it.
 * Evidence must be public and reachable — a public operator post, an official
   notice, a public map feature. Do not link to a private account, a private
   upload or a screenshot of someone's personal data.
-* The `/contribute` form stores nothing server-side; it opens a prefilled
-  GitHub issue or downloads a YAML file. The issue you open is public, so treat
-  its body as public too.
+* The `/contribute` form has two paths. The default submit action sends the
+  submission (and any evidence photos) anonymously to the platform API for
+  moderation; the optional contact email is stored privately and never
+  published. The fallback opens a prefilled GitHub issue or downloads a YAML
+  file. The issue you open is public, so treat its body as public too.
 
 ## Step-by-step paths
 
@@ -94,16 +96,27 @@ The data is public and stays public, so keep personal data out of it.
 
 This is the rider-facing path. The short version:
 
-1. Open `/contribute` in the app and fill the form, or open a GitHub issue
-   describing the route and its evidence.
-2. The form's "Download the YAML" option produces a row; a maintainer can add it
-   to `data/community/route-submissions.yaml` as `status: pending`.
+1. Open `/contribute` in the app. For a new route, search the stop typeahead to
+   sketch the route's stops on the map in travel order (the first stop is the
+   start, the last is the end), then fill in the details and evidence. For a
+   correction, pick "A correction to an existing route" and fill only the fields
+   that change. The default send action submits anonymously to the platform API
+   and shows you a private status link; attach a photo of the terminal or route
+   board as evidence if you have one. If the API is unreachable, or you are on a
+   self-hosted deployment without the platform, the same screen opens a GitHub
+   issue describing the route and its evidence instead.
+2. A moderator reviews the submission in the platform queue. The form's
+   "Download the YAML" option produces the same `pending` row for the GitHub
+   path; a maintainer adds it to `data/community/route-submissions.yaml`.
 3. For a pull request, add the `pending` row yourself, run
    `npm run validate:data`, and open the PR.
-4. A maintainer verifies it in a follow-up change: flips `status` to `verified`
-   and adds the `verification` block with `verified_at`, `verified_by`, `method`
+4. A moderator or maintainer verifies it: in the platform the decision is
+   recorded with a verification method and note, and an admin exports the
+   approved row; in git the follow-up change flips `status` to `verified` and
+   adds the `verification` block with `verified_at`, `verified_by`, `method`
    and a note naming the corroborating source.
-5. Only after that does the data build pick it up.
+5. Only after the export (or the git change) is committed and the data build
+   runs does the route reach riders.
 
 The full contract — the two-layer catalogue, the verification ladder, the
 guardrails and the reviewer checklist — is in

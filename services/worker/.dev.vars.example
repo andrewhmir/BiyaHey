@@ -1,0 +1,36 @@
+# Copy to `.dev.vars` for `wrangler dev` (gitignored: never commit `.dev.vars`).
+#
+# Local development only. Production values are supplied by the manual deploy
+# workflow in .github/workflows/deploy.yml (`--var` for non-secrets) and by
+# `wrangler secret put` for the four secrets below:
+#   TURNSTILE_SECRET   Turnstile widget secret key (Cloudflare dashboard, Turnstile).
+#   API_KEY_PEPPER     openssl rand -base64 32 (hashes developer API keys).
+#   IP_HASH_PEPPER     openssl rand -base64 32, a different value (hashes IPs).
+#   ROUTER_SHARED_SECRET  openssl rand -hex 32; the SAME value goes in the VPS
+#                      .env, and the Worker sends it as the
+#                      `x-biyahey-router-secret` header on planner proxy calls.
+# The non-secret production values (ENVIRONMENT, PUBLIC_ORIGIN, ROUTER_URL,
+# CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD, ADMIN_EMAILS, MODERATOR_EMAILS) come from
+# the deploy workflow's GitHub Environment variables; see docs/CLOUDFLARE.md.
+ENVIRONMENT=development
+PUBLIC_ORIGIN=http://localhost:8788
+ROUTER_URL=http://localhost:8787
+
+# Turnstile's documented test secret always passes, so local flows work with no
+# Cloudflare account. Never use these values in staging or production.
+TURNSTILE_SECRET=1x0000000000000000000000000000000AA
+
+# Zero Trust values are empty locally; the Worker's Access middleware only
+# activates for the admin routes, and development uses the local bypass.
+CF_ACCESS_TEAM_DOMAIN=
+CF_ACCESS_AUD=
+ADMIN_EMAILS=admin@example.com
+MODERATOR_EMAILS=
+
+API_KEY_PEPPER=dev-only-change-me
+IP_HASH_PEPPER=dev-only-change-me
+
+# Optional: unset (empty) means local development sends no shared-secret header
+# to the planner proxy. Set it to match a local tunnel/gate only when testing the
+# production header path.
+ROUTER_SHARED_SECRET=

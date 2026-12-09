@@ -1,0 +1,79 @@
+# VPS override for the repository-root docker-compose.yml.
+#
+# The Cloudflare platform deployment keeps MOTIS and the Fastify BFF on a small
+# VPS, reachable only through the Cloudflare Tunnel (infra/cloudflared/config.yml)
+# and a header-checking gate in front of the BFF. This file is an override,
+# never a replacement: the base stack, its healthchecks and the routing-data
+# volume all stay in docker-compose.yml, which remains the single source of truth
+# for the local/self-hosted flow.
+#
+# Usage (from the repository root on the VPS):
+#   docker compose -f docker-compose.yml -f infra/vps/docker-compose.yml up -d --wait
+#   docker compose -f docker-compose.yml -f infra/vps/docker-compose.yml down
+#
+# Requires Docker Compose >= 2.24 for the `!override` tag (the standard merge
+# appends sequences, so without it both the base and the loopback port bindings
+# would be published and Docker would refuse the second bind).
+#
+# Configuration: copy infra/vps/.env.example to the repository root as `.env`
+# (gitignored, keep it mode 0600) and set BIYAHEY_APP_ORIGIN plus
+# ROUTER_SHARED_SECRET.
+services:
+  routing:
+    # MOTIS is only reached by the BFF inside the compose network. Bind to
+    # loopback so an operator can debug with curl without exposing the router.
+    ports: !override
+      - "127.0.0.1:8080:8080"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  api:
+    # The planner gate is the only client of this port; nothing is published
+    # beyond loopback.
+    ports: !override
+      - "127.0.0.1:8787:8787"
+    environment:
+      # The Worker is the only browser origin in this deployment shape: the PWA
+      # is served from the Worker on the same origin as /api, so no browser
+      # origin needs CORS. Keep the allow-list to the public origin anyway, so a
+      # direct-to-BFF test from the app origin still works.
+      CORS_ORIGINS: ${BIYAHEY_APP_ORIGIN:?set BIYAHEY_APP_ORIGIN in the repository-root .env to the public Worker origin (https://app.<app-domain>)}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # Rejects planner requests that do not carry the Worker's shared-secret
+  # header, before the BFF (and MOTIS) see them. cloudflared points at 8790,
+  # not directly at the BFF.
+  planner-gate:
+    image: nginx:1.27-alpine
+    entrypoint: ["/bin/sh", "/opt/biyahey/planner-gate.sh"]
+    environment:
+      # Both values come from the VPS .env. Never commit them.
+      ROUTER_SHARED_SECRET: ${ROUTER_SHARED_SECRET:?set ROUTER_SHARED_SECRET in the repository-root .env (openssl rand -hex 32)}
+      ROUTER_SHARED_SECRET_PREVIOUS: ${ROUTER_SHARED_SECRET_PREVIOUS:-}
+    volumes:
+      - ./infra/vps/planner-gate-entrypoint.sh:/opt/biyahey/planner-gate.sh:ro
+    ports:
+      # cloudflared runs on the host and dials this loopback port.
+      - "127.0.0.1:8790:8790"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8790/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

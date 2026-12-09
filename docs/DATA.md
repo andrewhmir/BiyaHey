@@ -286,7 +286,7 @@ Schema:
 |---|---|---|---|
 | `code` | `^[A-Z0-9]{2,8}$` | yes | LTFRB route number, exactly as published (`T101`, `101`, `C20`, …); drives the derived route id |
 | `name` | string | yes | Route name as published: `<first endpoint> - <second endpoint> via <roads>` |
-| `mode` | enum | yes | `jeepney` or `uv-express`; drives the `jeep-` / `uv-` route-id prefix |
+| `mode` | enum | yes | `jeepney`, `uv-express` or `bus`; drives the `jeep-` / `uv-` / `bus-` route-id prefix |
 | `endpoints` | string[2] | yes | The two terminals the name states, in name order |
 | `via_roads` | string[] | yes | Roads from the name's "via …" fragment and the route description, in source order; may be empty |
 | `stop_landmarks` | string[] | yes | Terminals and landmarks the source names, in travel order; non-empty |

@@ -1,0 +1,33 @@
+# Systemd unit for the VPS side of the Cloudflare deployment: MOTIS + the
+# Fastify BFF, started through the repository-root compose file plus the
+# VPS override. cloudflared has its own unit (biyahey-cloudflared.service) and
+# waits for this one.
+#
+# Install:
+#   sudo cp infra/systemd/biyahey-stack.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now biyahey-stack.service
+#
+# The first start of the national Philippines graph can import for ~17 minutes,
+# so TimeoutStartSec is generous; `docker compose up --wait` blocks until both
+# healthchecks pass.
+[Unit]
+Description=BiyaHey! VPS stack (MOTIS router + Fastify BFF)
+Documentation=https://github.com/andrewhmir/BiyaHey
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/biyahey
+# The checkout on the VPS lives at /opt/biyahey; adjust the paths if it does not.
+ExecStart=/usr/bin/docker compose -f docker-compose.yml -f infra/vps/docker-compose.yml up -d --wait
+ExecStop=/usr/bin/docker compose -f docker-compose.yml -f infra/vps/docker-compose.yml down
+TimeoutStartSec=3600
+TimeoutStopSec=180
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

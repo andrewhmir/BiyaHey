@@ -19,16 +19,21 @@
     "map:style": "node scripts/build-map-style.mjs",
     "preview:web": "node scripts/serve-web.mjs",
     "preview:web:watch": "node scripts/serve-web.mjs --watch",
+    "worker:data": "node scripts/worker-data.mjs",
+    "worker:dev": "npm run dev --workspace @biyahey/worker",
+    "worker:dry-run": "npm run dry-run --workspace @biyahey/worker",
     "perf:audit": "node scripts/perf-audit.mjs",
     "lint": "eslint .",
-    "typecheck": "tsc -b packages/shared services/api && tsc -p apps/web --noEmit",
+    "typecheck": "tsc -b packages/shared services/api && tsc -p apps/web --noEmit && tsc -p services/worker --noEmit",
     "test": "vitest run --tagsFilter=!integration",
     "test:integration": "vitest run --tagsFilter=integration",
     "data:build": "node scripts/data-build.mjs",
     "validate:data": "node scripts/validate-data.mjs",
     "check:fares": "node scripts/check-fares.mjs",
     "check:docs": "node scripts/check-docs.mjs",
-    "ci": "npm run lint && npm run typecheck && npm test && npm run validate:data && npm run check:fares && npm run check:docs"
+    "ci": "npm run lint && npm run typecheck && npm test && npm run validate:data && npm run check:fares && npm run check:docs",
+    "pretest": "npm run worker:data",
+    "pretypecheck": "npm run worker:data"
   },
   "devDependencies": {
     "ajv": "^8.20.0",

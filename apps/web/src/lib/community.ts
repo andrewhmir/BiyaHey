@@ -13,7 +13,7 @@ import type { LegDto } from '@biyahey/shared';
 /** What the rider is sending: a brand-new route, or a fix to an existing one. */
 export type CommunityKind = 'route-add' | 'route-correction';
 /** The two vehicle modes a community submission may describe. */
-export type CommunityMode = 'jeepney' | 'uv-express';
+export type CommunityMode = 'jeepney' | 'uv-express' | 'bus';
 
 /** Machine-readable draft error; the screen maps codes to localized copy. */
 export type DraftErrorCode = 'required' | 'format' | 'range' | 'licence' | 'unchanged';
@@ -75,8 +75,13 @@ function normaliseCode(code: string): string {
   return code.trim().toUpperCase();
 }
 
-/** Which optional fields a correction actually changes, in schema key spelling. */
-function correctionFields(draft: CommunityDraft): string[] {
+/**
+ * Which optional fields a correction actually changes, in schema key spelling.
+ *
+ * Exported for the platform API builder: the in-app submission and the YAML row
+ * must decide "changed vs unchanged" with the same rule.
+ */
+export function changedCorrectionFields(draft: CommunityDraft): string[] {
   const fields: string[] = [];
   if (!blank(draft.name)) fields.push('name');
   if (draft.endpoints.some((endpoint) => !blank(endpoint))) fields.push('endpoints');
@@ -137,7 +142,7 @@ export function validateCommunityDraft(draft: CommunityDraft): CommunityDraftErr
       errors.push({ field: 'stopLandmarks', code: 'required' });
     }
   } else {
-    const fields = correctionFields(draft);
+    const fields = changedCorrectionFields(draft);
     if (fields.length === 0) {
       errors.push({ field: 'fields', code: 'unchanged' });
     }
@@ -159,8 +164,85 @@ export function validateCommunityDraft(draft: CommunityDraft): CommunityDraftErr
   return errors;
 }
 
-/** Normalize a draft into the exact values the YAML uses. */
-function normalized(draft: CommunityDraft): CommunityDraft {
+/**
+ * The groups of fields a rider can tick to correct.
+ *
+ * A correction starts by picking an existing route and then choosing which
+ * parts of it are wrong; the screen clears the fields of every un-ticked group
+ * so the builder's "blank means unchanged" rule keeps the rest of the row.
+ */
+export type CorrectionScope = 'name' | 'landmarks' | 'via' | 'service';
+
+/** The scopes in display order; matches the order `changedScopes` reports. */
+export const CORRECTION_SCOPES: readonly CorrectionScope[] = [
+  'name',
+  'landmarks',
+  'via',
+  'service',
+];
+
+/**
+ * Blank exactly the fields of the scopes the rider removed.
+ *
+ * `name` owns the route name *and* both endpoints, because the two are the
+ * same published identity in the registry row. Nothing outside the removed
+ * scopes is touched, so the untouched fields keep travelling to the payload as
+ * "leave unchanged".
+ */
+export function clearFieldsForScopes(
+  draft: CommunityDraft,
+  removed: readonly CorrectionScope[],
+): CommunityDraft {
+  const drop = new Set(removed);
+  return {
+    ...draft,
+    ...(drop.has('name') ? { name: '', endpoints: ['', ''] as [string, string] } : {}),
+    ...(drop.has('landmarks') ? { stopLandmarks: [] } : {}),
+    ...(drop.has('via') ? { viaRoads: [] } : {}),
+    ...(drop.has('service')
+      ? {
+          headwayPeakMin: null,
+          headwayOffpeakMin: null,
+          typicalLengthKm: null,
+          operator: null,
+        }
+      : {}),
+  };
+}
+
+/**
+ * The inverse of `clearFieldsForScopes`: the scopes whose fields currently
+ * hold a value, in `CORRECTION_SCOPES` order.
+ *
+ * The screen uses this to preselect the groups a rider has already filled, so
+ * ticking one and submitting cannot accidentally claim a change the draft does
+ * not actually carry.
+ */
+export function changedScopes(draft: CommunityDraft): CorrectionScope[] {
+  const scopes: CorrectionScope[] = [];
+  if (!blank(draft.name) || draft.endpoints.some((endpoint) => !blank(endpoint))) {
+    scopes.push('name');
+  }
+  if (cleanList(draft.stopLandmarks).length > 0) scopes.push('landmarks');
+  if (cleanList(draft.viaRoads).length > 0) scopes.push('via');
+  if (
+    draft.headwayPeakMin !== null ||
+    draft.headwayOffpeakMin !== null ||
+    draft.typicalLengthKm !== null ||
+    (draft.operator !== null && !blank(draft.operator))
+  ) {
+    scopes.push('service');
+  }
+  return scopes;
+}
+
+/**
+ * Normalize a draft into the exact values the payload uses.
+ *
+ * Exported so the platform API body and the YAML row share one normalization
+ * (trimmed text, uppercased code, no blank list entries) instead of drifting.
+ */
+export function normaliseCommunityDraft(draft: CommunityDraft): CommunityDraft {
   return {
     ...draft,
     code: normaliseCode(draft.code),
@@ -258,7 +340,7 @@ export function draftToSubmissionYaml(
         .join(', ')}`,
     );
   }
-  const value = normalized(draft);
+  const value = normaliseCommunityDraft(draft);
   const id = options.id ?? suggestedSubmissionId(value, options.today);
   const submittedAt = (options.today ?? new Date()).toISOString().slice(0, 10);
   const lines: string[] = ['submissions:', `  - id: ${scalar(id)}`, `    kind: ${scalar(value.kind)}`];
@@ -288,7 +370,7 @@ export function draftToSubmissionYaml(
  */
 export function buildCommunityIssueUrl(draft: CommunityDraft, repoUrl: string): string {
   const { id, yaml } = draftToSubmissionYaml(draft);
-  const value = normalized(draft);
+  const value = normaliseCommunityDraft(draft);
   const action = value.kind === 'route-add' ? 'Route submission' : 'Route correction';
   const title = `${action}: ${value.mode} ${value.code}${
     value.name.length > 0 ? ` — ${value.name}` : ''

@@ -5,7 +5,10 @@ import Ajv from 'ajv';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import {
+  CORRECTION_SCOPES,
   buildCommunityIssueUrl,
+  changedScopes,
+  clearFieldsForScopes,
   draftToSubmissionYaml,
   isCommunityLeg,
   validateCommunityDraft,
@@ -168,5 +171,93 @@ describe('isCommunityLeg', () => {
   it('is true only when the leg cites the community source', () => {
     expect(isCommunityLeg({ sourceIds: ['osm', 'crowd-reports'] })).toBe(true);
     expect(isCommunityLeg({ sourceIds: ['osm'] })).toBe(false);
+  });
+});
+
+describe('clearFieldsForScopes / changedScopes', () => {
+  /** A correction that has filled in every scope, so each removal is observable. */
+  function fullCorrection(): CommunityDraft {
+    return correctionDraft({
+      headwayPeakMin: 8,
+      headwayOffpeakMin: 12,
+      typicalLengthKm: 12.5,
+      operator: 'LTO',
+    });
+  }
+
+  it('clears only the fields of the removed scope', () => {
+    const full = fullCorrection();
+
+    const nameCleared = clearFieldsForScopes(full, ['name']);
+    expect(nameCleared.name).toBe('');
+    expect(nameCleared.endpoints).toEqual(['', '']);
+    expect(nameCleared.stopLandmarks).toEqual(full.stopLandmarks);
+    expect(nameCleared.viaRoads).toEqual(full.viaRoads);
+    expect(nameCleared.operator).toBe('LTO');
+
+    const landmarksCleared = clearFieldsForScopes(full, ['landmarks']);
+    expect(landmarksCleared.stopLandmarks).toEqual([]);
+    expect(landmarksCleared.name).toBe(full.name);
+    expect(landmarksCleared.endpoints).toEqual(full.endpoints);
+    expect(landmarksCleared.viaRoads).toEqual(full.viaRoads);
+
+    const viaCleared = clearFieldsForScopes(full, ['via']);
+    expect(viaCleared.viaRoads).toEqual([]);
+    expect(viaCleared.stopLandmarks).toEqual(full.stopLandmarks);
+    expect(viaCleared.operator).toBe('LTO');
+  });
+
+  it('clearing every scope leaves a correction with fields/unchanged', () => {
+    const cleared = clearFieldsForScopes(fullCorrection(), CORRECTION_SCOPES);
+
+    expect(changedScopes(cleared)).toEqual([]);
+    expect(validateCommunityDraft(cleared)).toContainEqual({ field: 'fields', code: 'unchanged' });
+  });
+
+  it('changedScopes reports one scope per dirty field group in order', () => {
+    expect(CORRECTION_SCOPES).toEqual(['name', 'landmarks', 'via', 'service']);
+    expect(changedScopes(fullCorrection())).toEqual(['name', 'landmarks', 'via', 'service']);
+
+    const viaAndService = correctionDraft({
+      name: '',
+      endpoints: ['', ''],
+      stopLandmarks: [],
+      headwayPeakMin: 10,
+    });
+    expect(changedScopes(viaAndService)).toEqual(['via', 'service']);
+
+    // `name` owns the endpoints, so one non-blank side is enough to report it.
+    const endpointsOnly = correctionDraft({
+      name: '',
+      endpoints: ['Bagong Silang', ''],
+      viaRoads: [],
+      stopLandmarks: [],
+      operator: null,
+    });
+    expect(changedScopes(endpointsOnly)).toEqual(['name']);
+  });
+
+  it('a name-only draft reports a single name scope', () => {
+    const nameOnly = correctionDraft({
+      endpoints: ['', ''],
+      viaRoads: [],
+      stopLandmarks: [],
+      operator: null,
+    });
+
+    expect(changedScopes(nameOnly)).toEqual(['name']);
+  });
+
+  it('clearing service keeps name, landmarks and via', () => {
+    const cleared = clearFieldsForScopes(fullCorrection(), ['service']);
+
+    expect(cleared.headwayPeakMin).toBeNull();
+    expect(cleared.headwayOffpeakMin).toBeNull();
+    expect(cleared.typicalLengthKm).toBeNull();
+    expect(cleared.operator).toBeNull();
+    expect(cleared.name).toBe(fullCorrection().name);
+    expect(cleared.stopLandmarks).toEqual(fullCorrection().stopLandmarks);
+    expect(cleared.viaRoads).toEqual(fullCorrection().viaRoads);
+    expect(changedScopes(cleared)).toEqual(['name', 'landmarks', 'via']);
   });
 });

@@ -1,0 +1,42 @@
+# Cloudflare Worker: the single origin for the PWA and the platform API.
+#
+# This file carries development placeholders only. Production values (account,
+# D1 database ids, R2 bucket names, Access team domain, route) are filled in at
+# deploy time from the runbook in docs/CLOUDFLARE.md; nothing here is deployed
+# automatically.
+
+name = "biyahey"
+main = "src/index.ts"
+compatibility_date = "2026-08-06"
+
+# The PWA is built into apps/web/dist (gitignored). `npm run build` first.
+[assets]
+directory = "../../apps/web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[dev]
+port = 8788
+
+[vars]
+ENVIRONMENT = "development"
+PUBLIC_ORIGIN = "http://localhost:8788"
+ROUTER_URL = "http://localhost:8787"
+
+# Platform bindings are added by the deployment workstream once the operator's
+# Cloudflare account exists:
+#
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "biyahey"
+# database_id = "<d1-database-id>"
+# migrations_dir = "migrations"
+#
+# [[r2_buckets]]
+# binding = "MEDIA"
+# bucket_name = "biyahey-media"
+#
+# [[r2_buckets]]
+# binding = "EXPORTS"
+# bucket_name = "biyahey-exports"

@@ -4,9 +4,10 @@
  *
  * Mounted once by the app shell behind a lazy import (`Layout`), it renders the
  * store's itineraries and endpoints as GeoJSON layers, re-fits only when the
- * store bumps its fit nonce, and paints each leg by mode. It also owns the
- * "locate me" button. The basemap style is self-hosted; the worker URL must be
- * set before any map is constructed (below).
+ * store bumps its fit nonce, and paints each leg by mode. In sketch mode it
+ * also draws the dashed /contribute line and numbers the pins 1..n. It also
+ * owns the "locate me" button. The basemap style is self-hosted; the worker URL
+ * must be set before any map is constructed (below).
  */
 import { decodePolyline, type ItineraryDto } from '@biyahey/shared';
 import {
@@ -23,7 +24,16 @@ import type { Feature, FeatureCollection, LineString, Point } from 'geojson';
 import { useEffect, useRef, useState } from 'react';
 import { useCopy } from '../i18n';
 import { modeColorExpression } from './modes';
-import { getMapState, mapActions, useMapState, type FitKind, type MapState } from './store';
+import { PickOverlay } from './PickOverlay';
+import { sketchLine } from './sketch';
+import {
+  getMapState,
+  mapActions,
+  useMapState,
+  type FitKind,
+  type MapEndpoint,
+  type MapState,
+} from './store';
 
 // MapLibre v6 ships its worker as a separate bundle. Vite emits it as an
 // asset and MapLibre loads it from here in dev and in the built PWA.
@@ -45,6 +55,7 @@ function hasHoverInput(): boolean {
 
 const ROUTES_SOURCE = 'biyahey-routes';
 const PINS_SOURCE = 'biyahey-pins';
+const SKETCH_SOURCE = 'biyahey-sketch';
 const ROUTE_LAYERS = [
   'route-other',
   'route-selected',
@@ -108,10 +119,11 @@ function routeFeatures(state: MapState): RouteFeature[] {
   return features;
 }
 
-type PinFeature = Feature<Point, { kind: string }>;
+type PinProperties = { kind: string; label?: string };
+type PinFeature = Feature<Point, PinProperties>;
 
-function pinFeatures(state: MapState): FeatureCollection<Point, { kind: string }> {
-  const endpoints =
+function pinFeatures(state: MapState): FeatureCollection<Point, PinProperties> {
+  const endpoints: MapEndpoint[] =
     state.endpoints.length > 0
       ? state.endpoints
       : (() => {
@@ -124,9 +136,14 @@ function pinFeatures(state: MapState): FeatureCollection<Point, { kind: string }
             { lat: last.to.lat, lon: last.to.lon, label: last.to.name, kind: 'destination' as const },
           ];
         })();
-  const features: PinFeature[] = endpoints.map((endpoint) => ({
+  const features: PinFeature[] = endpoints.map((endpoint, index) => ({
     type: 'Feature',
-    properties: { kind: endpoint.kind },
+    // Sketch pins carry their stop number; every other mode leaves `label` off
+    // so the `pin-label` symbol layer renders nothing.
+    properties:
+      state.sketch === null
+        ? { kind: endpoint.kind }
+        : { kind: endpoint.kind, label: String(endpoint.number ?? index + 1) },
     geometry: { type: 'Point', coordinates: [endpoint.lon, endpoint.lat] },
   }));
   if (state.userLocation !== null) {
@@ -143,6 +160,9 @@ function pinFeatures(state: MapState): FeatureCollection<Point, { kind: string }
 }
 
 function fitCoordinates(state: MapState, kind: FitKind): LonLat[] {
+  if (kind === 'sketch') {
+    return (state.sketch ?? []).map(({ lat, lon }): LonLat => [lon, lat]);
+  }
   const selected =
     state.itineraries.find((itinerary) => itinerary.id === state.selectedId) ?? state.itineraries[0];
   if (selected === undefined) return [];
@@ -171,6 +191,10 @@ function addLayers(map: MapLibreMap): void {
     data: { type: 'FeatureCollection', features: [] },
   });
   map.addSource(PINS_SOURCE, {
+    type: 'geojson',
+    data: { type: 'FeatureCollection', features: [] },
+  });
+  map.addSource(SKETCH_SOURCE, {
     type: 'geojson',
     data: { type: 'FeatureCollection', features: [] },
   });
@@ -218,6 +242,27 @@ function addLayers(map: MapLibreMap): void {
       'line-dasharray': [2, 2],
     },
   });
+  // The /contribute sketch line sits below the pins so the stop numbers stay
+  // readable. A white halo keeps the dashed line legible over any basemap.
+  map.addLayer({
+    id: 'sketch-line-halo',
+    type: 'line',
+    source: SKETCH_SOURCE,
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#ffffff', 'line-width': 8, 'line-opacity': 0.9 },
+  });
+  map.addLayer({
+    id: 'sketch-line',
+    type: 'line',
+    source: SKETCH_SOURCE,
+    layout: { 'line-cap': 'butt', 'line-join': 'round' },
+    paint: {
+      'line-color': '#0066eb',
+      'line-width': 4,
+      'line-dasharray': [1.5, 1.5],
+      'line-opacity': 0.9,
+    },
+  });
   map.addLayer({
     id: 'pin-dot',
     type: 'circle',
@@ -238,6 +283,24 @@ function addLayers(map: MapLibreMap): void {
       'circle-stroke-width': 3,
     },
   });
+  // Stop numbers in sketch mode only: the filter hides the layer entirely when
+  // a pin has no `label` property (home, options and detail modes).
+  map.addLayer({
+    id: 'pin-label',
+    type: 'symbol',
+    source: PINS_SOURCE,
+    filter: ['has', 'label'],
+    layout: {
+      'text-field': ['get', 'label'],
+      'text-font': ['Noto Sans Bold'],
+      'text-size': 10,
+      'text-anchor': 'center',
+      'text-allow-overlap': true,
+    },
+    // A dark halo keeps the 10 px number readable on the green start pin
+    // (~2.9:1 white-on-green without it) and the red end pin.
+    paint: { 'text-color': '#ffffff', 'text-halo-color': '#212529', 'text-halo-width': 1.4 },
+  });
   map.addLayer({
     id: 'pin-user',
     type: 'circle',
@@ -257,16 +320,27 @@ function updateMap(map: MapLibreMap, state: MapState, lastFit: { current: number
   routeSource?.setData({ type: 'FeatureCollection', features: routeFeatures(state) } as never);
   const pinSource = map.getSource(PINS_SOURCE) as GeoJSONSource | undefined;
   pinSource?.setData(pinFeatures(state) as never);
+  const sketchSource = map.getSource(SKETCH_SOURCE) as GeoJSONSource | undefined;
+  // The BFF-routed street path wins; until it lands (or if it failed) the
+  // line is the straight connector between the placed pins.
+  const line = sketchLine(state.sketchPath ?? state.sketch);
+  sketchSource?.setData(
+    (line === null ? { type: 'FeatureCollection', features: [] } : line) as never,
+  );
 
   if (state.fit.nonce === lastFit.current) return;
   lastFit.current = state.fit.nonce;
   const coordinates = fitCoordinates(state, state.fit.kind);
   const bounds = boundsOf(coordinates);
   if (bounds === null) return;
+  // In sketch mode the right edge stays wider than the locate FAB (44 px at a
+  // 16 px inset), otherwise a start pin at the route's east edge can hide
+  // under the control. Other modes keep the original 48 px.
+  const edgePadding = state.fit.kind === 'sketch' ? 80 : 48;
   map.fitBounds(bounds, {
     padding: {
       top: 64,
-      right: 48,
+      right: edgePadding,
       bottom: Math.max(48, state.inset.bottom + 24),
       left: Math.max(48, state.inset.left + 24),
     },
@@ -335,6 +409,14 @@ export function MapCanvas() {
       }
     });
 
+    // Reticle picking: the crosshair is fixed, so every settle of the camera is
+    // a new candidate point. The overlay itself never moves the map.
+    map.on('moveend', () => {
+      if (!getMapState().pick.active) return;
+      const center = map.getCenter();
+      mapActions.setPickCenter({ lat: center.lat, lon: center.lng });
+    });
+
     // Hover highlighting is desktop-only and must never run per mousemove: a
     // pointer move fires 60-120x/s and queryRenderedFeatures is one of the most
     // expensive MapLibre calls. Coalesce into one query per animation frame and
@@ -371,6 +453,14 @@ export function MapCanvas() {
     updateMap(mapRef.current, state, lastFit);
   }, [ready, state]);
 
+  // Opening the reticle takes the camera as it stands: the screen only guesses a
+  // centre, and the first real one is whatever the map reports on activation.
+  useEffect(() => {
+    if (!ready || mapRef.current === null || !state.pick.active) return;
+    const center = mapRef.current.getCenter();
+    mapActions.setPickCenter({ lat: center.lat, lon: center.lng });
+  }, [ready, state.pick.active]);
+
   const locate = () => {
     const map = mapRef.current;
     if (map === null || !('geolocation' in navigator)) return;
@@ -394,6 +484,8 @@ export function MapCanvas() {
             owns the layout size and the container only fills it. */}
         <div ref={container} className="size-full bg-[#eceff1]" />
       </div>
+
+      <PickOverlay />
 
       <button
         type="button"

@@ -12,21 +12,37 @@ The system design is in [ARCHITECTURE.md](ARCHITECTURE.md), the endpoint
 reference in [API.md](API.md), the data build and artifacts in
 [PIPELINES.md](PIPELINES.md), and the docs map in [README.md](README.md).
 
+This page covers the self-hosted shape: a static PWA, the Fastify BFF and
+MOTIS on your own servers. The Cloudflare-native deployment — PWA and platform
+API on a Worker, D1, R2, Cloudflare Access and Turnstile, with MOTIS and the
+data build on a small VPS behind a Cloudflare Tunnel — is documented separately
+in [CLOUDFLARE.md](CLOUDFLARE.md).
+
 ## What the app calls
 
-All data comes from the BiyaHey! BFF (Fastify, default `:8787`); the app never
-talks to MOTIS directly and never computes a fare client-side.
+This section describes the self-hosted shape. All data comes from the BiyaHey!
+BFF (Fastify, default `:8787`); the app never talks to MOTIS directly and never
+computes a fare client-side.
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/health` | liveness probe (used by the compose healthcheck) |
 | `GET` | `/search?q=&near=` | grouped typeahead (stops, landmarks, routes, saved); `near=lat,lon` adds distances |
 | `POST` | `/plan` | ranked itineraries with fares, `sources[]` and a labelled walk fallback |
+| `POST` | `/route-sketch` | display-only street path through the /contribute stop sketch; driving graph first, walking fallback, straight joints for unroutable pairs |
 | `GET` | `/sources` | provenance registry rows: dataset, publisher, SPDX licence, URL, coverage, last-checked date, attribution |
 | `GET` | `/fares/status` | fare matrix `effective_from` + staleness verdict |
 
 Responses are JSON. `/plan` and `/search` requests can fail fast; the app shows
 honest error/empty states, so a deployment must keep the BFF reachable.
+
+In the **hosted platform** the browser talks to the Cloudflare Worker instead,
+on the app's own origin under `/api`: `/api/plan`, `/api/search`,
+`/api/route-sketch` and `/api/reverse-geocode` are proxied to the same BFF;
+`/api/sources`, `/api/fares/*` and `/api/routes` are served natively by the
+Worker; and the platform adds `/api/submissions*`, `/api/media/*`,
+`/api/admin/*` and `/api/v1/*`. The full contract is in [API.md](API.md) and the
+setup sequence in [CLOUDFLARE.md](CLOUDFLARE.md).
 
 ## Required configuration
 
@@ -38,8 +54,10 @@ honest error/empty states, so a deployment must keep the BFF reachable.
   the same origin proxies it (the bundled preview server does this).
 - **`MOTIS_URL`** points the BFF at the routing service (`http://routing:8080`
   in compose); `BIYAHEY_DATA_DIR` points it at the mounted data directory.
-- The BFF should be behind TLS/HTTPS at its public origin; there is no auth and
-  no user data stored server-side (saved trips live in the browser).
+- The BFF should be behind TLS/HTTPS at its public origin. The self-hosted shape
+  has no auth and no rider accounts, and it stores no server-side rider data
+  (saved trips live in the browser); the hosted platform's D1/R2 state is
+  documented in [CLOUDFLARE.md](CLOUDFLARE.md).
 
 ## Deployment shape
 
@@ -54,6 +72,13 @@ honest error/empty states, so a deployment must keep the BFF reachable.
 4. **Web**: `npm run build` emits the static PWA in `apps/web/dist`. Serve it as
    static files over HTTPS on your app domain (any static host/CDN). The build
    also emits the service worker and `manifest.webmanifest`.
+
+Alternatively, run the **hosted platform** shape: one Cloudflare Worker serves
+the PWA and the API from one origin, D1 stores submissions/moderation/API keys,
+R2 stores evidence media and published artifacts, Cloudflare Access gates
+moderation and Turnstile guards writes, and only MOTIS plus the BFF stay on a
+VPS behind a Cloudflare Tunnel. It is a different deployment, not a replacement
+for steps 1–4; the runbook is [CLOUDFLARE.md](CLOUDFLARE.md).
 
 Health-gate a deployment on `GET /health` (BFF) and the MOTIS geocode endpoint
 used by its compose healthcheck.
